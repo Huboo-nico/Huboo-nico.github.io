@@ -258,6 +258,11 @@ export const LogisticsNews: React.FC<LogisticsNewsProps> = ({ currentLang }) => 
             {formattedTime && !loading && (
               <span className="font-mono tabular">
                 {copy.updatedAt} {formattedTime}
+                {data?.provider === 'openrouter'
+                  ? ' · OpenRouter :free'
+                  : data?.provider === 'gemini'
+                    ? ' · Gemini'
+                    : ''}
                 {data?.cached ? ` · ${copy.cachedNote}` : ''}
               </span>
             )}

@@ -18,6 +18,8 @@ export default function handler(req: VercelRequestLike, res: VercelResponseLike)
   return res.status(200).json({
     ok: true,
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    openrouterConfigured: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
+    openrouterModel: process.env.OPENROUTER_MODEL?.trim() || 'openrouter/free',
     runtime: 'vercel',
   });
 }

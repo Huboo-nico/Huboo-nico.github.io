@@ -45,6 +45,7 @@ export const GlobalShippingMap: React.FC<GlobalShippingMapProps> = ({
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const overlayLayerRef = useRef<L.LayerGroup | null>(null);
+  const hasFramedInitialRef = useRef<boolean>(false);
 
   const originHub = useMemo(
     () => ORIGIN_HUBS.find((h) => h.id === selectedHubId) ?? ORIGIN_HUBS[0],
@@ -91,34 +92,45 @@ export const GlobalShippingMap: React.FC<GlobalShippingMapProps> = ({
     };
   }, [originHub, selectedDest, serviceTier, weightKg, distanceKm]);
 
-  // Initialize Leaflet map instance
+  // Initialize Leaflet map instance with ResizeObserver to prevent 0x0 NaN projections
   useEffect(() => {
     if (viewMode !== 'routes') return;
-    if (!mapContainerRef.current) return;
+    const container = mapContainerRef.current;
+    if (!container) return;
 
-    if (!mapRef.current) {
-      const map = L.map(mapContainerRef.current, {
-        center: [28, -10],
-        zoom: 2,
-        minZoom: 2,
-        maxZoom: 10,
-        worldCopyJump: true,
-        scrollWheelZoom: false,
-      });
+    hasFramedInitialRef.current = false;
 
-      const tileConfig = TILE_URLS[mapStyle];
-      tileLayerRef.current = L.tileLayer(tileConfig.url, {
-        attribution: tileConfig.attribution,
-        subdomains: 'abcd',
-        maxZoom: 19,
-      }).addTo(map);
+    const map = L.map(container, {
+      center: [28, -10],
+      zoom: 2,
+      minZoom: 2,
+      maxZoom: 10,
+      worldCopyJump: true,
+      scrollWheelZoom: false,
+      zoomAnimation: true,
+    });
 
-      overlayLayerRef.current = L.layerGroup().addTo(map);
-      mapRef.current = map;
-    }
+    overlayLayerRef.current = L.layerGroup().addTo(map);
+    mapRef.current = map;
+
+    const resizeObserver = new ResizeObserver(() => {
+      if (mapRef.current && mapRef.current.getContainer()?.isConnected) {
+        mapRef.current.invalidateSize({ animate: false });
+      }
+    });
+    resizeObserver.observe(container);
+
+    const rafId = window.requestAnimationFrame(() => {
+      if (mapRef.current && mapRef.current.getContainer()?.isConnected) {
+        mapRef.current.invalidateSize({ animate: false });
+      }
+    });
 
     return () => {
+      window.cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
       if (mapRef.current) {
+        mapRef.current.stop();
         mapRef.current.remove();
         mapRef.current = null;
         tileLayerRef.current = null;
@@ -127,18 +139,19 @@ export const GlobalShippingMap: React.FC<GlobalShippingMapProps> = ({
     };
   }, [viewMode]);
 
-  // Update tile style dynamically
+  // Update tile style dynamically (single source of truth for tile layer)
   useEffect(() => {
-    if (!mapRef.current || viewMode !== 'routes') return;
+    const map = mapRef.current;
+    if (!map || viewMode !== 'routes') return;
     if (tileLayerRef.current) {
-      mapRef.current.removeLayer(tileLayerRef.current);
+      map.removeLayer(tileLayerRef.current);
     }
     const tileConfig = TILE_URLS[mapStyle];
     tileLayerRef.current = L.tileLayer(tileConfig.url, {
       attribution: tileConfig.attribution,
       subdomains: 'abcd',
       maxZoom: 19,
-    }).addTo(mapRef.current);
+    }).addTo(map);
   }, [mapStyle, viewMode]);
 
   // Draw curved routes & markers when selection changes
@@ -224,12 +237,44 @@ export const GlobalShippingMap: React.FC<GlobalShippingMapProps> = ({
       marker.addTo(layer);
     });
 
-    // Smoothly frame origin and selected destination
-    const bounds = L.latLngBounds([originHub.coords, selectedDest.coords]).pad(0.42);
-    map.flyToBounds(bounds, {
-      maxZoom: selectedDest.region === 'europe' ? 5 : 4,
-      duration: 0.65,
-    });
+    // Safely frame origin and selected destination without triggering Leaflet NaN flyTo frames
+    const [oLat, oLng] = originHub.coords;
+    const [dLat, dLng] = selectedDest.coords;
+    const coordsValid =
+      Number.isFinite(oLat) &&
+      Number.isFinite(oLng) &&
+      Number.isFinite(dLat) &&
+      Number.isFinite(dLng);
+
+    if (!coordsValid || !map.getContainer()?.isConnected) return;
+
+    const frameMap = () => {
+      if (!mapRef.current || mapRef.current !== map || !map.getContainer()?.isConnected) return;
+      map.invalidateSize({ animate: false });
+      const size = map.getSize();
+      if (!Number.isFinite(size.x) || !Number.isFinite(size.y) || size.x < 40 || size.y < 40) {
+        return;
+      }
+
+      const bounds = L.latLngBounds([originHub.coords, selectedDest.coords]);
+      if (!bounds.isValid()) return;
+
+      const padX = Math.min(48, Math.floor(size.x / 6));
+      const padY = Math.min(48, Math.floor(size.y / 6));
+      const maxZoom = selectedDest.region === 'europe' ? 5 : 4;
+
+      map.stop();
+      map.fitBounds(bounds, {
+        padding: [padY, padX],
+        maxZoom,
+        animate: hasFramedInitialRef.current,
+        duration: 0.45,
+      });
+      hasFramedInitialRef.current = true;
+    };
+
+    const rafId = window.requestAnimationFrame(frameMap);
+    return () => window.cancelAnimationFrame(rafId);
   }, [originHub, selectedDest, mapStyle, currentLang, viewMode]);
 
   const labels = currentLang === 'es'

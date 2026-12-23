@@ -35,10 +35,20 @@ interface CacheEntry {
   sources: GroundedSource[];
   briefing: string;
   queryUsed: string;
+  provider: 'gemini' | 'openrouter';
+  fallbackUsed: boolean;
+}
+
+interface RssHeadline {
+  title: string;
+  link: string;
+  pubDate: string;
+  sourceName: string;
 }
 
 const NEWS_CACHE = new Map<string, CacheEntry>();
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes per warm serverless instance
+const DEFAULT_OPENROUTER_MODEL = 'openrouter/free';
 
 const TOPIC_PROMPTS: Record<string, { es: string; en: string }> = {
   all: {
@@ -67,6 +77,33 @@ const TOPIC_PROMPTS: Record<string, { es: string; en: string }> = {
   },
 };
 
+const RSS_QUERIES: Record<string, { es: string; en: string }> = {
+  all: {
+    es: 'logística ecommerce OR fulfillment OR paquetería Europa',
+    en: 'ecommerce logistics OR fulfillment OR parcel shipping Europe',
+  },
+  ecommerce: {
+    es: 'fulfillment Shopify OR Amazon logística España Europa',
+    en: 'Shopify fulfillment OR Amazon logistics Europe',
+  },
+  'supply-chain': {
+    es: 'cadena suministro OR aduanas Europa OR transporte marítimo',
+    en: 'supply chain Europe OR freight rates OR customs',
+  },
+  automation: {
+    es: 'robótica almacén OR automatización logística IA',
+    en: 'warehouse robotics OR logistics automation AI',
+  },
+  'last-mile': {
+    es: 'última milla OR taquillas inteligentes paquetería España',
+    en: 'last mile delivery OR parcel lockers Europe',
+  },
+  sustainability: {
+    es: 'logística sostenible OR embalaje ecommerce reparto eléctrico',
+    en: 'sustainable logistics OR electric delivery fleet ecommerce',
+  },
+};
+
 function parseRequestBody(body: VercelRequestLike['body']): Record<string, unknown> {
   if (!body) return {};
   if (typeof body === 'string') {
@@ -83,6 +120,76 @@ function parseRequestBody(body: VercelRequestLike['body']): Record<string, unkno
 function validateSafeQuery(input: unknown): string {
   if (typeof input !== 'string') return '';
   return input.trim().slice(0, 140).replace(/[\u0000-\u001F\u007F]/g, '');
+}
+
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_m, code) => String.fromCharCode(Number(code)))
+    .trim();
+}
+
+function extractTag(xml: string, tag: string): string {
+  const match = xml.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i'));
+  return match ? decodeXmlEntities(match[1]) : '';
+}
+
+async function fetchRealRssHeadlines(
+  topic: string,
+  customQuery: string,
+  lang: 'es' | 'en'
+): Promise<RssHeadline[]> {
+  const q = customQuery
+    ? `${customQuery} ${lang === 'es' ? 'logística OR ecommerce' : 'logistics OR ecommerce'}`
+    : RSS_QUERIES[topic][lang];
+  const locale = lang === 'es' ? 'hl=es&gl=ES&ceid=ES:es' : 'hl=en-US&gl=US&ceid=US:en';
+  const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&${locale}`;
+
+  const res = await fetch(rssUrl, {
+    headers: { 'User-Agent': 'Huboo-Logistics-Showcase/1.0' },
+    signal: AbortSignal.timeout(6500),
+  });
+  if (!res.ok) {
+    throw new Error(`RSS fetch failed (${res.status})`);
+  }
+
+  const xml = await res.text();
+  const itemMatches = xml.match(/<item>[\s\S]*?<\/item>/gi) ?? [];
+  const items: RssHeadline[] = [];
+
+  for (const itemXml of itemMatches) {
+    const rawTitle = extractTag(itemXml, 'title');
+    const link = extractTag(itemXml, 'link');
+    const pubDate = extractTag(itemXml, 'pubDate');
+    const sourceTag = extractTag(itemXml, 'source');
+
+    if (!rawTitle || !link || !link.startsWith('http')) continue;
+
+    let cleanTitle = rawTitle;
+    let sourceName = sourceTag;
+    const dashIndex = rawTitle.lastIndexOf(' - ');
+    if (dashIndex > 20) {
+      cleanTitle = rawTitle.slice(0, dashIndex).trim();
+      if (!sourceName) sourceName = rawTitle.slice(dashIndex + 3).trim();
+    }
+
+    items.push({
+      title: cleanTitle,
+      link,
+      pubDate: pubDate || 'Recent',
+      sourceName: sourceName || 'News Source',
+    });
+
+    if (items.length >= 10) break;
+  }
+
+  return items;
 }
 
 function extractGroundedSources(interaction: unknown): GroundedSource[] {
@@ -145,7 +252,7 @@ function parseNewsPayload(
   }
 
   if (!parsed || !Array.isArray(parsed.articles)) {
-    throw new Error('Could not parse structured logistics news from Gemini output.');
+    throw new Error('Could not parse structured logistics news payload.');
   }
 
   const allowedCategories = new Set(['ecommerce', 'supply-chain', 'sustainability', 'automation', 'last-mile']);
@@ -163,8 +270,9 @@ function parseNewsPayload(
       const rawUrl =
         typeof rec.sourceUrl === 'string' && rec.sourceUrl.startsWith('http') ? rec.sourceUrl : undefined;
 
+      // Always prefer verified grounded source URLs over model-invented URLs
       const matchedSource = rawUrl
-        ? sources.find((s) => s.url === rawUrl)
+        ? sources.find((s) => s.url === rawUrl) ?? sources[idx]
         : sources.find(
             (s) =>
               typeof rec.sourceName === 'string' &&
@@ -181,7 +289,7 @@ function parseNewsPayload(
           typeof rec.sourceName === 'string' && rec.sourceName.trim()
             ? rec.sourceName.trim()
             : (matchedSource?.title ?? 'Web Research'),
-        sourceUrl: matchedSource?.url ?? rawUrl,
+        sourceUrl: matchedSource?.url,
         publishedTimeframe:
           typeof rec.publishedTimeframe === 'string' && rec.publishedTimeframe.trim()
             ? rec.publishedTimeframe.trim()
@@ -191,49 +299,24 @@ function parseNewsPayload(
     })
     .filter((a) => a.headline.length > 0 && a.summary.length > 0);
 
+  if (articles.length === 0) {
+    throw new Error('Parsed logistics news payload contained zero valid articles.');
+  }
+
   return {
     briefing: typeof parsed.briefing === 'string' ? parsed.briefing.trim() : '',
     articles,
   };
 }
 
-export default async function handler(req: VercelRequestLike, res: VercelResponseLike) {
-  if (req.method === 'OPTIONS') {
-    res.setHeader('Allow', 'POST, OPTIONS');
-    return res.status(204).end();
-  }
-
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST, OPTIONS');
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
-
-  const body = parseRequestBody(req.body);
-  const lang = body.lang === 'en' ? 'en' : 'es';
-
+async function fetchViaGemini(params: {
+  topic: string;
+  customQuery: string;
+  lang: 'es' | 'en';
+}): Promise<CacheEntry> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
-    res.setHeader('Cache-Control', 'no-store');
-    return res.status(503).json({
-      error:
-        lang === 'es'
-          ? 'Falta GEMINI_API_KEY en Vercel (Project Settings → Environment Variables). Agrégala y vuelve a desplegar.'
-          : 'GEMINI_API_KEY is missing in Vercel (Project Settings → Environment Variables). Add it and redeploy.',
-      code: 'MISSING_API_KEY',
-    });
-  }
-
-  const topicRaw = typeof body.topic === 'string' ? body.topic : 'all';
-  const topic = Object.prototype.hasOwnProperty.call(TOPIC_PROMPTS, topicRaw) ? topicRaw : 'all';
-  const customQuery = validateSafeQuery(body.customQuery);
-  const force = Boolean(body.force);
-
-  const cacheKey = `${lang}:${topic}:${customQuery.toLowerCase()}`;
-  if (!force) {
-    const cached = NEWS_CACHE.get(cacheKey);
-    if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
-      return res.status(200).json({ ...cached, cached: true });
-    }
+    throw new Error('MISSING_GEMINI_KEY');
   }
 
   const ai = new GoogleGenAI({
@@ -242,13 +325,13 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
   });
 
   const today = new Date().toISOString().slice(0, 10);
-  const focusQuery = customQuery
-    ? lang === 'es'
-      ? `noticias recientes y análisis sobre: "${customQuery}" en el contexto de logística e-commerce, fulfillment y envíos`
-      : `recent news and analysis about: "${customQuery}" in the context of e-commerce logistics, fulfillment and shipping`
-    : TOPIC_PROMPTS[topic][lang];
+  const focusQuery = params.customQuery
+    ? params.lang === 'es'
+      ? `noticias recientes y análisis sobre: "${params.customQuery}" en el contexto de logística e-commerce, fulfillment y envíos`
+      : `recent news and analysis about: "${params.customQuery}" in the context of e-commerce logistics, fulfillment and shipping`
+    : TOPIC_PROMPTS[params.topic][params.lang];
 
-  const languageLabel = lang === 'es' ? 'Spanish (español)' : 'English';
+  const languageLabel = params.lang === 'es' ? 'Spanish (español)' : 'English';
 
   const prompt = `Today is ${today}. Search the web using Google Search and gather the 6 most relevant, real, recent news items about: ${focusQuery}.
 
@@ -275,70 +358,246 @@ Important rules:
 - Every article must come from a real news item you found.
 - Keep tone crisp, analytical, and editorial (no hype words).`;
 
-  try {
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: prompt,
-      tools: [{ type: 'google_search' }],
-      store: false,
-    });
+  const interaction = await ai.interactions.create({
+    model: 'gemini-helium',
+    input: prompt,
+    tools: [{ type: 'google_search' }],
+    store: false,
+  });
 
-    const rawText = interaction.output_text ?? '';
-    if (!rawText.trim()) {
-      res.setHeader('Cache-Control', 'no-store');
-      return res.status(502).json({
-        error:
-          lang === 'es'
-            ? 'El servicio de investigación devolvió una respuesta vacía. Intenta refrescar.'
-            : 'The AI research service returned an empty response. Please try again.',
-        code: 'EMPTY_RESPONSE',
-      });
+  const rawText = interaction.output_text ?? '';
+  if (!rawText.trim()) {
+    throw new Error('Gemini returned an empty response.');
+  }
+
+  const sources = extractGroundedSources(interaction);
+  const { briefing, articles } = parseNewsPayload(rawText, params.topic, sources);
+
+  return {
+    timestamp: Date.now(),
+    articles,
+    sources,
+    briefing,
+    queryUsed: params.customQuery || params.topic,
+    provider: 'gemini',
+    fallbackUsed: false,
+  };
+}
+
+async function fetchViaOpenRouter(params: {
+  topic: string;
+  customQuery: string;
+  lang: 'es' | 'en';
+}): Promise<CacheEntry> {
+  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error('OPENROUTER_API_KEY is not configured');
+  }
+
+  const rssItems = await fetchRealRssHeadlines(params.topic, params.customQuery, params.lang);
+  if (rssItems.length === 0) {
+    throw new Error('No live RSS logistics headlines available for OpenRouter synthesis.');
+  }
+
+  const selectedItems = rssItems.slice(0, 6);
+  const sources: GroundedSource[] = selectedItems.map((item) => ({
+    url: item.link,
+    title: `${item.sourceName} — ${item.title.slice(0, 60)}`,
+  }));
+
+  const model = process.env.OPENROUTER_MODEL?.trim() || DEFAULT_OPENROUTER_MODEL;
+  const languageLabel = params.lang === 'es' ? 'Spanish (español)' : 'English';
+  const digestText = selectedItems
+    .map(
+      (item, idx) =>
+        `${idx + 1}. Title: ${item.title}\n   Source: ${item.sourceName}\n   Date: ${item.pubDate}\n   URL: ${item.link}`
+    )
+    .join('\n\n');
+
+  const prompt = `Below are ${selectedItems.length} REAL, recently published news headlines retrieved from Google News RSS about e-commerce logistics and supply chains.
+
+${digestText}
+
+Write ALL output strictly in ${languageLabel}.
+Synthesize these exact stories into ONLY a valid JSON object (no markdown fences, no commentary outside JSON):
+{
+  "briefing": "A concise 2-sentence executive summary synthesizing the main trend across these headlines for e-commerce brands.",
+  "articles": [
+    {
+      "headline": "Sharp faithful headline based strictly on the corresponding RSS item (max 110 chars)",
+      "summary": "Clear 2-sentence factual summary grounded strictly on the headline and context without inventing facts or numbers.",
+      "ecommerceImpact": "1 practical sentence explaining why an e-commerce brand or fulfillment manager should care.",
+      "category": "ecommerce | supply-chain | sustainability | automation | last-mile",
+      "sourceName": "Exact publisher name from the RSS item",
+      "sourceUrl": "Exact URL copied verbatim from the RSS item",
+      "publishedTimeframe": "Short date label derived from the RSS pubDate",
+      "region": "e.g. Spain, Europe, Global, US, Asia"
     }
+  ]
+}
 
-    const sources = extractGroundedSources(interaction);
-    const { briefing, articles } = parseNewsPayload(rawText, topic, sources);
+Strict rules:
+- Produce exactly ${selectedItems.length} articles, in the same order as the numbered list.
+- NEVER fabricate URLs, statistics, quotes, or dates. Copy each sourceUrl verbatim from the list above.
+- Keep tone crisp, analytical, and editorial.`;
 
-    const entry: CacheEntry = {
-      timestamp: Date.now(),
-      articles,
-      sources,
-      briefing,
-      queryUsed: customQuery || topic,
-    };
-    NEWS_CACHE.set(cacheKey, entry);
+  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+      'HTTP-Referer': process.env.VERCEL_URL
+        ? `https://${process.env.VERCEL_URL}`
+        : 'https://huboo-logistica.vercel.app',
+      'X-Title': 'Huboo Logistica',
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.2,
+      messages: [
+        {
+          role: 'system',
+          content: 'You are a concise logistics industry analyst. Always respond with strict valid JSON only.',
+        },
+        { role: 'user', content: prompt },
+      ],
+    }),
+    signal: AbortSignal.timeout(18000),
+  });
 
-    return res.status(200).json({ ...entry, cached: false });
-  } catch (err: unknown) {
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    throw new Error(`OpenRouter request failed (${res.status}): ${errBody.slice(0, 200)}`);
+  }
+
+  const data = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const rawText = data?.choices?.[0]?.message?.content ?? '';
+  if (!rawText.trim()) {
+    throw new Error('OpenRouter returned an empty completion.');
+  }
+
+  const { briefing, articles } = parseNewsPayload(rawText, params.topic, sources);
+
+  return {
+    timestamp: Date.now(),
+    articles,
+    sources,
+    briefing,
+    queryUsed: params.customQuery || params.topic,
+    provider: 'openrouter',
+    fallbackUsed: true,
+  };
+}
+
+function classifyErrorStatus(err: unknown): number {
+  const message = err instanceof Error ? err.message : '';
+  const errStatus =
+    typeof err === 'object' && err !== null && 'status' in err
+      ? Number((err as { status?: unknown }).status)
+      : undefined;
+  const lower = message.toLowerCase();
+  if (errStatus === 429 || message.includes('429') || lower.includes('quota') || message.includes('RESOURCE_EXHAUSTED')) {
+    return 429;
+  }
+  if (errStatus === 403 || message.includes('403') || message.includes('PERMISSION_DENIED') || message.includes('API_KEY_INVALID')) {
+    return 403;
+  }
+  return 502;
+}
+
+export default async function handler(req: VercelRequestLike, res: VercelResponseLike) {
+  if (req.method === 'OPTIONS') {
+    res.setHeader('Allow', 'POST, OPTIONS');
+    return res.status(204).end();
+  }
+
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST, OPTIONS');
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const body = parseRequestBody(req.body);
+  const lang = body.lang === 'en' ? 'en' : 'es';
+  const topicRaw = typeof body.topic === 'string' ? body.topic : 'all';
+  const topic = Object.prototype.hasOwnProperty.call(TOPIC_PROMPTS, topicRaw) ? topicRaw : 'all';
+  const customQuery = validateSafeQuery(body.customQuery);
+  const force = Boolean(body.force);
+
+  const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
+  const hasOpenRouter = Boolean(process.env.OPENROUTER_API_KEY?.trim());
+
+  if (!hasGemini && !hasOpenRouter) {
     res.setHeader('Cache-Control', 'no-store');
-    const message = err instanceof Error ? err.message : 'Upstream error';
-    const errStatus =
-      typeof err === 'object' && err !== null && 'status' in err
-        ? Number((err as { status?: unknown }).status)
-        : undefined;
-    console.error('[api/logistics-news] Gemini API error:', errStatus, message);
-
-    const lower = message.toLowerCase();
-    const status =
-      errStatus === 429 || message.includes('429') || lower.includes('quota') || message.includes('RESOURCE_EXHAUSTED')
-        ? 429
-        : errStatus === 403 || message.includes('403') || message.includes('PERMISSION_DENIED') || message.includes('API_KEY_INVALID')
-          ? 403
-          : 502;
-
-    return res.status(status).json({
+    return res.status(503).json({
       error:
-        status === 429
-          ? lang === 'es'
-            ? 'Se ha alcanzado el límite temporal de consultas de investigación. Intenta de nuevo en unos instantes.'
-            : 'Research query quota reached temporarily. Please try again shortly.'
-          : status === 403
+        lang === 'es'
+          ? 'Faltan GEMINI_API_KEY y OPENROUTER_API_KEY en Vercel (Project Settings → Environment Variables).'
+          : 'Missing GEMINI_API_KEY and OPENROUTER_API_KEY in Vercel (Project Settings → Environment Variables).',
+      code: 'MISSING_API_KEY',
+    });
+  }
+
+  const cacheKey = `${lang}:${topic}:${customQuery.toLowerCase()}`;
+  if (!force) {
+    const cached = NEWS_CACHE.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+      return res.status(200).json({ ...cached, cached: true });
+    }
+  }
+
+  let primaryError: unknown = null;
+
+  if (hasGemini) {
+    try {
+      const entry = await fetchViaGemini({ topic, customQuery, lang });
+      NEWS_CACHE.set(cacheKey, entry);
+      return res.status(200).json({ ...entry, cached: false });
+    } catch (err) {
+      primaryError = err;
+      console.warn('[api/logistics-news] Gemini primary failed, trying OpenRouter fallback:', err instanceof Error ? err.message : err);
+    }
+  }
+
+  if (hasOpenRouter) {
+    try {
+      const entry = await fetchViaOpenRouter({ topic, customQuery, lang });
+      NEWS_CACHE.set(cacheKey, entry);
+      return res.status(200).json({ ...entry, cached: false });
+    } catch (err) {
+      console.error('[api/logistics-news] OpenRouter fallback failed:', err instanceof Error ? err.message : err);
+      res.setHeader('Cache-Control', 'no-store');
+      const status = classifyErrorStatus(primaryError ?? err);
+      return res.status(status).json({
+        error:
+          status === 429
             ? lang === 'es'
-              ? 'La clave GEMINI_API_KEY en Vercel no es válida o carece de permisos.'
-              : 'The GEMINI_API_KEY configured in Vercel is invalid or missing permissions.'
+              ? 'Se alcanzó el límite temporal en ambos proveedores (Gemini y OpenRouter :free). Intenta de nuevo en unos instantes.'
+              : 'Both Gemini and OpenRouter :free hit temporary rate limits. Please retry shortly.'
             : lang === 'es'
               ? 'No se pudieron obtener las noticias en tiempo real en este momento. Intenta refrescar.'
               : 'Could not retrieve real-time logistics news right now. Please try refreshing.',
-      code: status === 429 ? 'RATE_LIMITED' : status === 403 ? 'AUTH_ERROR' : 'UPSTREAM_ERROR',
-    });
+        code: status === 429 ? 'RATE_LIMITED' : 'UPSTREAM_ERROR',
+      });
+    }
   }
+
+  res.setHeader('Cache-Control', 'no-store');
+  const status = classifyErrorStatus(primaryError);
+  return res.status(status).json({
+    error:
+      status === 429
+        ? lang === 'es'
+          ? 'Se ha alcanzado el límite temporal de cuota de Gemini. Agrega OPENROUTER_API_KEY en Vercel como respaldo gratuito o reintenta en unos instantes.'
+          : 'Gemini quota limit reached temporarily. Add OPENROUTER_API_KEY in Vercel as a free backup or retry shortly.'
+        : status === 403
+          ? lang === 'es'
+            ? 'La clave GEMINI_API_KEY en Vercel no es válida o carece de permisos.'
+            : 'The GEMINI_API_KEY configured in Vercel is invalid or missing permissions.'
+          : lang === 'es'
+            ? 'No se pudieron obtener las noticias en tiempo real en este momento. Intenta refrescar.'
+            : 'Could not retrieve real-time logistics news right now. Please try refreshing.',
+    code: status === 429 ? 'RATE_LIMITED' : status === 403 ? 'AUTH_ERROR' : 'UPSTREAM_ERROR',
+  });
 }
