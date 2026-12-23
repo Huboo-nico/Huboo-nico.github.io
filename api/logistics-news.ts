@@ -48,15 +48,8 @@ interface RssHeadline {
 
 const NEWS_CACHE = new Map<string, CacheEntry>();
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes per warm serverless instance
-const DEFAULT_OPENROUTER_MODEL = 'openrouter/free';
-
-function normalizeOpenRouterModel(raw?: string): string {
-  const cleaned = (raw ?? '').trim().replace(/^['"]|['"]$/g, '');
-  if (!cleaned || cleaned === 'free' || cleaned === ':free' || cleaned === 'openrouter:free' || !cleaned.includes('/')) {
-    return DEFAULT_OPENROUTER_MODEL;
-  }
-  return cleaned;
-}
+const OPENROUTER_FREE_MODEL = 'openrouter/free';
+let geminiCooldownUntil = 0;
 
 const TOPIC_PROMPTS: Record<string, { es: string; en: string }> = {
   all: {
@@ -494,8 +487,6 @@ async function fetchViaOpenRouter(params: {
     title: `${item.sourceName} — ${item.title.slice(0, 60)}`,
   }));
 
-  const preferredModel = normalizeOpenRouterModel(process.env.OPENROUTER_MODEL);
-  const candidateModels = Array.from(new Set([preferredModel, DEFAULT_OPENROUTER_MODEL]));
   const languageLabel = params.lang === 'es' ? 'Spanish (español)' : 'English';
   const digestText = selectedItems
     .map(
@@ -531,64 +522,55 @@ Strict rules:
 - NEVER fabricate URLs, statistics, quotes, or dates. Copy each sourceUrl verbatim from the list above.
 - Keep tone crisp, analytical, and editorial.`;
 
-  let lastErr: unknown = null;
-  for (const model of candidateModels) {
-    try {
-      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-          'HTTP-Referer': process.env.VERCEL_URL
-            ? `https://${process.env.VERCEL_URL}`
-            : 'https://huboo-logistica.vercel.app',
-          'X-Title': 'Huboo Logistica',
+  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+      'HTTP-Referer': process.env.VERCEL_URL
+        ? `https://${process.env.VERCEL_URL}`
+        : 'https://huboo-logistica.vercel.app',
+      'X-Title': 'Huboo Logistica',
+    },
+    body: JSON.stringify({
+      model: OPENROUTER_FREE_MODEL,
+      temperature: 0.2,
+      max_tokens: 1800,
+      messages: [
+        {
+          role: 'system',
+          content: 'You are a concise logistics industry analyst. Always respond with strict valid JSON only, with no thinking tags or markdown fences.',
         },
-        body: JSON.stringify({
-          model,
-          temperature: 0.2,
-          messages: [
-            {
-              role: 'system',
-              content: 'You are a concise logistics industry analyst. Always respond with strict valid JSON only, with no thinking tags or markdown fences.',
-            },
-            { role: 'user', content: prompt },
-          ],
-        }),
-        signal: AbortSignal.timeout(25000),
-      });
+        { role: 'user', content: prompt },
+      ],
+    }),
+    signal: AbortSignal.timeout(12000),
+  });
 
-      if (!res.ok) {
-        const errBody = await res.text().catch(() => '');
-        throw new Error(`OpenRouter (${model}) failed (${res.status}): ${errBody.slice(0, 200)}`);
-      }
-
-      const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      const rawText = data?.choices?.[0]?.message?.content ?? '';
-      if (!rawText.trim()) {
-        throw new Error(`OpenRouter (${model}) returned an empty completion.`);
-      }
-
-      const { briefing, articles } = parseNewsPayload(rawText, params.topic, sources);
-
-      return {
-        timestamp: Date.now(),
-        articles,
-        sources,
-        briefing,
-        queryUsed: params.customQuery || params.topic,
-        provider: 'openrouter',
-        fallbackUsed: true,
-      };
-    } catch (err) {
-      lastErr = err;
-      console.warn(`[api/logistics-news] OpenRouter model ${model} failed:`, err instanceof Error ? err.message : err);
-    }
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    throw new Error(`OpenRouter (${OPENROUTER_FREE_MODEL}) failed (${res.status}): ${errBody.slice(0, 200)}`);
   }
 
-  throw lastErr ?? new Error('All OpenRouter :free candidate models failed.');
+  const data = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const rawText = data?.choices?.[0]?.message?.content ?? '';
+  if (!rawText.trim()) {
+    throw new Error(`OpenRouter (${OPENROUTER_FREE_MODEL}) returned an empty completion.`);
+  }
+
+  const { briefing, articles } = parseNewsPayload(rawText, params.topic, sources);
+
+  return {
+    timestamp: Date.now(),
+    articles,
+    sources,
+    briefing,
+    queryUsed: params.customQuery || params.topic,
+    provider: 'openrouter',
+    fallbackUsed: true,
+  };
 }
 
 function classifyErrorStatus(err: unknown): number {
@@ -638,13 +620,16 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
 
   let primaryError: unknown = null;
 
-  if (hasGemini) {
+  if (hasGemini && Date.now() >= geminiCooldownUntil) {
     try {
       const entry = await fetchViaGemini({ topic, customQuery, lang });
       NEWS_CACHE.set(cacheKey, entry);
       return res.status(200).json({ ...entry, cached: false });
     } catch (err) {
       primaryError = err;
+      if (classifyErrorStatus(err) === 429) {
+        geminiCooldownUntil = Date.now() + 5 * 60 * 1000;
+      }
       console.warn('[api/logistics-news] Gemini primary failed, falling back:', err instanceof Error ? err.message : err);
     }
   }
