@@ -546,6 +546,7 @@ Important rules:
     model: 'gemini-helium',
     input: prompt,
     tools: [{ type: 'google_search' }],
+    generation_config: { thinking_level: 'low' },
     store: false,
   });
   // Prevent unhandled rejection if timeout wins the race
@@ -588,7 +589,7 @@ async function fetchViaOpenRouter(params: {
     throw new Error('OPENROUTER_API_KEY is not configured');
   }
 
-  const selectedItems = params.feedItems.slice(0, 6);
+  const selectedItems = params.feedItems.slice(0, 5);
   const sources: GroundedSource[] = selectedItems.map((item) => ({
     url: item.link,
     title: `${item.sourceName} — ${item.title.slice(0, 60)}`,
@@ -597,7 +598,7 @@ async function fetchViaOpenRouter(params: {
   const languageLabel = params.lang === 'es' ? 'Spanish (español)' : 'English';
   const digestText = selectedItems
     .map((item, idx) => {
-      const descLine = item.description ? `\n   Snippet: ${item.description.slice(0, 260)}` : '';
+      const descLine = item.description ? `\n   Snippet: ${item.description.slice(0, 200)}` : '';
       return `${idx + 1}. Title: ${item.title}${descLine}\n   Source: ${item.sourceName}\n   Date: ${item.pubDate}\n   URL: ${item.link}`;
     })
     .join('\n\n');
@@ -607,27 +608,24 @@ async function fetchViaOpenRouter(params: {
 ${digestText}
 
 Write ALL output strictly in ${languageLabel}.
-Synthesize these exact stories into ONLY a valid JSON object (no markdown fences, no commentary outside JSON):
+Return ONLY a valid JSON object (no markdown fences, no commentary outside JSON):
 {
-  "briefing": "A concise 2-sentence executive summary synthesizing the main trend across these stories for e-commerce brands.",
+  "briefing": "Concise 2-sentence trend summary for e-commerce brands.",
   "articles": [
     {
-      "headline": "Sharp faithful headline based strictly on the corresponding item (max 110 chars)",
-      "summary": "Clear 2-sentence factual summary grounded strictly on the item without inventing facts or numbers.",
-      "ecommerceImpact": "1 practical sentence explaining why an e-commerce brand or fulfillment manager should care.",
+      "headline": "Faithful headline (max 105 chars)",
+      "summary": "Crisp 1-2 sentence factual summary strictly based on the item.",
+      "ecommerceImpact": "1 practical sentence for an e-commerce manager.",
       "category": "ecommerce | supply-chain | sustainability | automation | last-mile",
-      "sourceName": "Exact publisher name from the item",
+      "sourceName": "Exact publisher name",
       "sourceUrl": "Exact URL copied verbatim from the item",
-      "publishedTimeframe": "Short date label derived from the Date",
-      "region": "e.g. Spain, Europe, Global, US, Asia"
+      "publishedTimeframe": "Short date label from Date",
+      "region": "e.g. Spain, Europe, Global"
     }
   ]
 }
 
-Strict rules:
-- Produce exactly ${selectedItems.length} articles, in the same order as the numbered list.
-- NEVER fabricate URLs, statistics, quotes, or dates. Copy each sourceUrl verbatim from the list above.
-- Keep tone crisp, analytical, and editorial.`;
+Rules: exactly ${selectedItems.length} articles in order. Never invent URLs, stats, or dates.`;
 
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
@@ -642,7 +640,7 @@ Strict rules:
     body: JSON.stringify({
       model: OPENROUTER_FREE_MODEL,
       temperature: 0.2,
-      max_tokens: 1800,
+      max_tokens: 1400,
       messages: [
         {
           role: 'system',
@@ -652,7 +650,7 @@ Strict rules:
         { role: 'user', content: prompt },
       ],
     }),
-    signal: AbortSignal.timeout(8500),
+    signal: AbortSignal.timeout(16000),
   });
 
   if (!res.ok) {
@@ -736,11 +734,14 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
       return res.status(200).json({ ...entry, cached: false });
     } catch (err) {
       primaryError = err;
-      const isTimeout = err instanceof Error && err.message === 'GEMINI_TIMEOUT';
-      if (classifyErrorStatus(err) === 429 || isTimeout) {
-        geminiCooldownUntil = Date.now() + 5 * 60 * 1000;
+      const status = classifyErrorStatus(err);
+      const msg = err instanceof Error ? err.message : String(err);
+      const isClientOrQuota =
+        status === 429 || status === 403 || msg.includes('400') || msg === 'GEMINI_TIMEOUT';
+      if (isClientOrQuota) {
+        geminiCooldownUntil = Date.now() + 10 * 60 * 1000;
       }
-      console.warn('[api/logistics-news] Gemini primary failed, falling back:', err instanceof Error ? err.message : err);
+      console.info('[api/logistics-news] Gemini unavailable, using fallback:', status === 429 ? 'quota (429)' : msg.slice(0, 120));
     }
   }
 
@@ -749,7 +750,7 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
     try {
       feedItems = await fetchGNewsHeadlines(topic, customQuery, lang);
     } catch (err) {
-      console.warn('[api/logistics-news] GNews fetch failed, trying RSS:', err instanceof Error ? err.message : err);
+      console.info('[api/logistics-news] GNews unavailable, trying RSS:', err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -767,7 +768,7 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
       NEWS_CACHE.set(cacheKey, entry);
       return res.status(200).json({ ...entry, cached: false });
     } catch (err) {
-      console.error('[api/logistics-news] OpenRouter fallback failed:', err instanceof Error ? err.message : err);
+      console.info('[api/logistics-news] OpenRouter unavailable, serving verified feed:', err instanceof Error ? err.message : String(err));
     }
   }
 
