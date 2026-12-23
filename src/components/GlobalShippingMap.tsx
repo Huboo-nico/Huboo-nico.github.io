@@ -19,14 +19,23 @@ type ServiceTier = 'standard' | 'express' | 'priority';
 type MapStyleMode = 'dark' | 'light';
 type ViewMode = 'routes' | 'osm-iframe';
 
-const TILE_URLS: Record<MapStyleMode, { url: string; attribution: string }> = {
+const TILE_URLS: Record<
+  MapStyleMode,
+  { baseUrl: string; labelsUrl: string; attribution: string }
+> = {
   dark: {
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    baseUrl:
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    labelsUrl:
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',
   },
   light: {
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    baseUrl:
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    labelsUrl:
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',
   },
 };
 
@@ -44,6 +53,7 @@ export const GlobalShippingMap: React.FC<GlobalShippingMapProps> = ({
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const labelLayerRef = useRef<L.TileLayer | null>(null);
   const overlayLayerRef = useRef<L.LayerGroup | null>(null);
   const hasFramedInitialRef = useRef<boolean>(false);
 
@@ -134,23 +144,33 @@ export const GlobalShippingMap: React.FC<GlobalShippingMapProps> = ({
         mapRef.current.remove();
         mapRef.current = null;
         tileLayerRef.current = null;
+        labelLayerRef.current = null;
         overlayLayerRef.current = null;
       }
     };
   }, [viewMode]);
 
-  // Update tile style dynamically (single source of truth for tile layer)
+  // Update base + reference label tile layers dynamically (zero API key required)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || viewMode !== 'routes') return;
     if (tileLayerRef.current) {
       map.removeLayer(tileLayerRef.current);
+      tileLayerRef.current = null;
+    }
+    if (labelLayerRef.current) {
+      map.removeLayer(labelLayerRef.current);
+      labelLayerRef.current = null;
     }
     const tileConfig = TILE_URLS[mapStyle];
-    tileLayerRef.current = L.tileLayer(tileConfig.url, {
+    tileLayerRef.current = L.tileLayer(tileConfig.baseUrl, {
       attribution: tileConfig.attribution,
-      subdomains: 'abcd',
-      maxZoom: 19,
+      maxZoom: 16,
+    }).addTo(map);
+    labelLayerRef.current = L.tileLayer(tileConfig.labelsUrl, {
+      maxZoom: 16,
+      pane: 'overlayPane',
+      opacity: mapStyle === 'dark' ? 0.85 : 0.9,
     }).addTo(map);
   }, [mapStyle, viewMode]);
 

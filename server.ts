@@ -208,7 +208,7 @@ async function fetchGNewsHeadlines(
   });
 
   const res = await fetch(`https://gnews.io/api/v4/search?${params.toString()}`, {
-    signal: AbortSignal.timeout(6500),
+    signal: AbortSignal.timeout(5000),
   });
 
   if (res.status === 429 || res.status === 403) {
@@ -270,7 +270,7 @@ async function fetchRealRssHeadlines(
 
   const res = await fetch(rssUrl, {
     headers: { 'User-Agent': 'Huboo-Logistics-Showcase/1.0' },
-    signal: AbortSignal.timeout(7000),
+    signal: AbortSignal.timeout(5000),
   });
   if (!res.ok) {
     throw new Error(`RSS fetch failed (${res.status})`);
@@ -578,7 +578,7 @@ Strict rules:
         { role: 'user', content: prompt },
       ],
     }),
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(8500),
   });
 
   if (!res.ok) {
@@ -651,12 +651,21 @@ Important rules:
 - Every article must come from a real news item you found.
 - Keep tone crisp, analytical, and editorial (no hype words).`;
 
-  const interaction = await ai.interactions.create({
+  const geminiPromise = ai.interactions.create({
     model: 'gemini-helium',
     input: prompt,
     tools: [{ type: 'google_search' }],
     store: false,
   });
+  // Prevent unhandled rejection if timeout wins the race
+  geminiPromise.catch(() => {});
+
+  const interaction = await Promise.race([
+    geminiPromise,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('GEMINI_TIMEOUT')), 6500)
+    ),
+  ]);
 
   const rawText = interaction.output_text ?? '';
   if (!rawText.trim()) {
@@ -738,7 +747,8 @@ async function startServer() {
         return res.json({ ...entry, cached: false });
       } catch (err) {
         primaryError = err;
-        if (classifyErrorStatus(err) === 429) {
+        const isTimeout = err instanceof Error && err.message === 'GEMINI_TIMEOUT';
+        if (classifyErrorStatus(err) === 429 || isTimeout) {
           geminiCooldownUntil = Date.now() + 5 * 60 * 1000;
         }
         console.warn('[logistics-news] Gemini primary failed, falling back:', err instanceof Error ? err.message : err);
