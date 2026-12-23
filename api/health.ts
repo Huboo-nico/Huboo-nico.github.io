@@ -8,6 +8,14 @@ interface VercelResponseLike {
   setHeader: (name: string, value: string) => void;
 }
 
+function normalizeOpenRouterModel(raw?: string): string {
+  const cleaned = (raw ?? '').trim().replace(/^['"]|['"]$/g, '');
+  if (!cleaned || cleaned === 'free' || cleaned === ':free' || cleaned === 'openrouter:free' || !cleaned.includes('/')) {
+    return 'openrouter/free';
+  }
+  return cleaned;
+}
+
 export default function handler(req: VercelRequestLike, res: VercelResponseLike) {
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET');
@@ -19,7 +27,7 @@ export default function handler(req: VercelRequestLike, res: VercelResponseLike)
     ok: true,
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
     openrouterConfigured: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
-    openrouterModel: process.env.OPENROUTER_MODEL?.trim() || 'openrouter/free',
+    openrouterModel: normalizeOpenRouterModel(process.env.OPENROUTER_MODEL),
     runtime: 'vercel',
   });
 }

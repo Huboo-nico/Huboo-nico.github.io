@@ -51,7 +51,7 @@ interface CacheEntry {
   sources: GroundedSource[];
   briefing: string;
   queryUsed: string;
-  provider: 'gemini' | 'openrouter';
+  provider: 'gemini' | 'openrouter' | 'rss';
   fallbackUsed: boolean;
 }
 
@@ -65,6 +65,14 @@ interface RssHeadline {
 const NEWS_CACHE = new Map<string, CacheEntry>();
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const DEFAULT_OPENROUTER_MODEL = 'openrouter/free';
+
+function normalizeOpenRouterModel(raw?: string): string {
+  const cleaned = (raw ?? '').trim().replace(/^['"]|['"]$/g, '');
+  if (!cleaned || cleaned === 'free' || cleaned === ':free' || cleaned === 'openrouter:free' || !cleaned.includes('/')) {
+    return DEFAULT_OPENROUTER_MODEL;
+  }
+  return cleaned;
+}
 
 const TOPIC_PROMPTS: Record<string, { es: string; en: string }> = {
   all: {
@@ -152,6 +160,16 @@ function extractTag(xml: string, tag: string): string {
   return match ? decodeXmlEntities(match[1]) : '';
 }
 
+function formatShortPubDate(raw: string, lang: 'es' | 'en'): string {
+  const parsed = Date.parse(raw);
+  if (Number.isNaN(parsed)) return lang === 'es' ? 'Reciente' : 'Recent';
+  return new Date(parsed).toLocaleDateString(lang === 'es' ? 'es-ES' : 'en-US', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 async function fetchRealRssHeadlines(
   topic: string,
   customQuery: string,
@@ -165,7 +183,7 @@ async function fetchRealRssHeadlines(
 
   const res = await fetch(rssUrl, {
     headers: { 'User-Agent': 'Huboo-Logistics-Showcase/1.0' },
-    signal: AbortSignal.timeout(6500),
+    signal: AbortSignal.timeout(7000),
   });
   if (!res.ok) {
     throw new Error(`RSS fetch failed (${res.status})`);
@@ -174,6 +192,7 @@ async function fetchRealRssHeadlines(
   const xml = await res.text();
   const itemMatches = xml.match(/<item>[\s\S]*?<\/item>/gi) ?? [];
   const items: RssHeadline[] = [];
+  const seenTitles = new Set<string>();
 
   for (const itemXml of itemMatches) {
     const rawTitle = extractTag(itemXml, 'title');
@@ -191,6 +210,16 @@ async function fetchRealRssHeadlines(
       if (!sourceName) sourceName = rawTitle.slice(dashIndex + 3).trim();
     }
 
+    const fingerprint = cleanTitle
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .slice(0, 36);
+    if (seenTitles.has(fingerprint)) continue;
+    seenTitles.add(fingerprint);
+
     items.push({
       title: cleanTitle,
       link,
@@ -202,6 +231,50 @@ async function fetchRealRssHeadlines(
   }
 
   return items;
+}
+
+function buildDirectRssEntry(
+  rssItems: RssHeadline[],
+  topic: string,
+  customQuery: string,
+  lang: 'es' | 'en'
+): CacheEntry {
+  const selected = rssItems.slice(0, 6);
+  const allowedCategories = new Set(['ecommerce', 'supply-chain', 'sustainability', 'automation', 'last-mile']);
+  const category = (allowedCategories.has(topic) ? topic : 'ecommerce') as NewsArticleItem['category'];
+
+  const sources: GroundedSource[] = selected.map((item) => ({
+    url: item.link,
+    title: `${item.sourceName} — ${item.title.slice(0, 60)}`,
+  }));
+
+  const articles: NewsArticleItem[] = selected.map((item, idx) => ({
+    id: `rss-${Date.now()}-${idx}`,
+    headline: item.title,
+    summary:
+      lang === 'es'
+        ? `Publicación verificada de ${item.sourceName}. Abre la fuente original para consultar la cobertura completa.`
+        : `Verified publication from ${item.sourceName}. Open the original source article for full coverage.`,
+    ecommerceImpact: '',
+    category,
+    sourceName: item.sourceName,
+    sourceUrl: item.link,
+    publishedTimeframe: formatShortPubDate(item.pubDate, lang),
+    region: lang === 'es' ? 'España / Europa' : 'Europe / Global',
+  }));
+
+  return {
+    timestamp: Date.now(),
+    articles,
+    sources,
+    briefing:
+      lang === 'es'
+        ? 'Titulares en vivo obtenidos directamente del feed RSS de noticias mientras los servicios de síntesis IA recuperan disponibilidad.'
+        : 'Live verified headlines loaded directly from the news RSS feed while AI synthesis providers recover availability.',
+    queryUsed: customQuery || topic,
+    provider: 'rss',
+    fallbackUsed: true,
+  };
 }
 
 function extractGroundedSources(interaction: unknown): GroundedSource[] {
@@ -242,35 +315,57 @@ function parseNewsPayload(
   fallbackCategory: string,
   sources: GroundedSource[]
 ): { briefing: string; articles: NewsArticleItem[] } {
-  const cleaned = rawText
-    .trim()
+  // Strip <think>...</think> reasoning blocks emitted by some OpenRouter :free reasoning models
+  const stripped = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const cleaned = stripped
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
 
-  let parsed: Record<string, unknown> | null = null;
+  let parsed: unknown = null;
   try {
-    parsed = JSON.parse(cleaned) as Record<string, unknown>;
+    parsed = JSON.parse(cleaned);
   } catch {
     const firstBrace = cleaned.indexOf('{');
     const lastBrace = cleaned.lastIndexOf('}');
     if (firstBrace >= 0 && lastBrace > firstBrace) {
       try {
-        parsed = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as Record<string, unknown>;
+        parsed = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
       } catch {
         parsed = null;
       }
     }
+    if (!parsed) {
+      const firstBracket = cleaned.indexOf('[');
+      const lastBracket = cleaned.lastIndexOf(']');
+      if (firstBracket >= 0 && lastBracket > firstBracket) {
+        try {
+          parsed = JSON.parse(cleaned.slice(firstBracket, lastBracket + 1));
+        } catch {
+          parsed = null;
+        }
+      }
+    }
   }
 
-  if (!parsed || !Array.isArray(parsed.articles)) {
+  const parsedObj =
+    parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  const rawArticles = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsedObj?.articles)
+      ? parsedObj.articles
+      : null;
+
+  if (!rawArticles) {
     throw new Error('Could not parse structured logistics news payload.');
   }
 
   const allowedCategories = new Set(['ecommerce', 'supply-chain', 'sustainability', 'automation', 'last-mile']);
   const defaultCategory = allowedCategories.has(fallbackCategory) ? fallbackCategory : 'ecommerce';
 
-  const articles: NewsArticleItem[] = parsed.articles
+  const articles: NewsArticleItem[] = rawArticles
     .slice(0, 6)
     .map((item: unknown, idx: number) => {
       const rec = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
@@ -316,7 +411,7 @@ function parseNewsPayload(
   }
 
   return {
-    briefing: typeof parsed.briefing === 'string' ? parsed.briefing.trim() : '',
+    briefing: typeof parsedObj?.briefing === 'string' ? parsedObj.briefing.trim() : '',
     articles,
   };
 }
@@ -325,24 +420,21 @@ async function fetchViaOpenRouter(params: {
   topic: string;
   customQuery: string;
   lang: 'es' | 'en';
+  rssItems: RssHeadline[];
 }): Promise<CacheEntry> {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) {
     throw new Error('OPENROUTER_API_KEY is not configured');
   }
 
-  const rssItems = await fetchRealRssHeadlines(params.topic, params.customQuery, params.lang);
-  if (rssItems.length === 0) {
-    throw new Error('No live RSS logistics headlines available for OpenRouter synthesis.');
-  }
-
-  const selectedItems = rssItems.slice(0, 6);
+  const selectedItems = params.rssItems.slice(0, 6);
   const sources: GroundedSource[] = selectedItems.map((item) => ({
     url: item.link,
     title: `${item.sourceName} — ${item.title.slice(0, 60)}`,
   }));
 
-  const model = process.env.OPENROUTER_MODEL?.trim() || DEFAULT_OPENROUTER_MODEL;
+  const preferredModel = normalizeOpenRouterModel(process.env.OPENROUTER_MODEL);
+  const candidateModels = Array.from(new Set([preferredModel, DEFAULT_OPENROUTER_MODEL]));
   const languageLabel = params.lang === 'es' ? 'Spanish (español)' : 'English';
   const digestText = selectedItems
     .map(
@@ -378,52 +470,62 @@ Strict rules:
 - NEVER fabricate URLs, statistics, quotes, or dates. Copy each sourceUrl verbatim from the list above.
 - Keep tone crisp, analytical, and editorial.`;
 
-  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-      'HTTP-Referer': process.env.APP_URL || 'https://huboo-logistica.vercel.app',
-      'X-Title': 'Huboo Logistica',
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.2,
-      messages: [
-        {
-          role: 'system',
-          content: 'You are a concise logistics industry analyst. Always respond with strict valid JSON only.',
+  let lastErr: unknown = null;
+  for (const model of candidateModels) {
+    try {
+      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+          'HTTP-Referer': process.env.APP_URL || 'https://huboo-logistica.vercel.app',
+          'X-Title': 'Huboo Logistica',
         },
-        { role: 'user', content: prompt },
-      ],
-    }),
-    signal: AbortSignal.timeout(18000),
-  });
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          messages: [
+            {
+              role: 'system',
+              content: 'You are a concise logistics industry analyst. Always respond with strict valid JSON only, with no thinking tags or markdown fences.',
+            },
+            { role: 'user', content: prompt },
+          ],
+        }),
+        signal: AbortSignal.timeout(25000),
+      });
 
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => '');
-    throw new Error(`OpenRouter request failed (${res.status}): ${errBody.slice(0, 200)}`);
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        throw new Error(`OpenRouter (${model}) failed (${res.status}): ${errBody.slice(0, 200)}`);
+      }
+
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const rawText = data?.choices?.[0]?.message?.content ?? '';
+      if (!rawText.trim()) {
+        throw new Error(`OpenRouter (${model}) returned an empty completion.`);
+      }
+
+      const { briefing, articles } = parseNewsPayload(rawText, params.topic, sources);
+
+      return {
+        timestamp: Date.now(),
+        articles,
+        sources,
+        briefing,
+        queryUsed: params.customQuery || params.topic,
+        provider: 'openrouter',
+        fallbackUsed: true,
+      };
+    } catch (err) {
+      lastErr = err;
+      console.warn(`[logistics-news] OpenRouter model ${model} failed:`, err instanceof Error ? err.message : err);
+    }
   }
 
-  const data = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  const rawText = data?.choices?.[0]?.message?.content ?? '';
-  if (!rawText.trim()) {
-    throw new Error('OpenRouter returned an empty completion.');
-  }
-
-  const { briefing, articles } = parseNewsPayload(rawText, params.topic, sources);
-
-  return {
-    timestamp: Date.now(),
-    articles,
-    sources,
-    briefing,
-    queryUsed: params.customQuery || params.topic,
-    provider: 'openrouter',
-    fallbackUsed: true,
-  };
+  throw lastErr ?? new Error('All OpenRouter :free candidate models failed.');
 }
 
 async function fetchViaGemini(params: {
@@ -522,7 +624,7 @@ async function startServer() {
       ok: true,
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
       openrouterConfigured: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
-      openrouterModel: process.env.OPENROUTER_MODEL?.trim() || DEFAULT_OPENROUTER_MODEL,
+      openrouterModel: normalizeOpenRouterModel(process.env.OPENROUTER_MODEL),
       runtime: 'node',
     });
   });
@@ -537,17 +639,6 @@ async function startServer() {
     const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
     const hasOpenRouter = Boolean(process.env.OPENROUTER_API_KEY?.trim());
 
-    if (!hasGemini && !hasOpenRouter) {
-      res.setHeader('Cache-Control', 'no-store');
-      return res.status(503).json({
-        error:
-          lang === 'es'
-            ? 'Configura GEMINI_API_KEY u OPENROUTER_API_KEY en el servidor (Settings > Secrets o Vercel Environment Variables).'
-            : 'Configure GEMINI_API_KEY or OPENROUTER_API_KEY on the server (Settings > Secrets or Vercel Environment Variables).',
-        code: 'MISSING_API_KEY',
-      });
-    }
-
     const cacheKey = `${lang}:${topic}:${customQuery.toLowerCase()}`;
     if (!force) {
       const cached = NEWS_CACHE.get(cacheKey);
@@ -558,6 +649,7 @@ async function startServer() {
 
     let primaryError: unknown = null;
 
+    // Tier 1: Gemini + Google Search Grounding
     if (hasGemini) {
       try {
         const entry = await fetchViaGemini({ topic, customQuery, lang });
@@ -565,48 +657,43 @@ async function startServer() {
         return res.json({ ...entry, cached: false });
       } catch (err) {
         primaryError = err;
-        console.warn('[logistics-news] Gemini primary failed, checking OpenRouter fallback:', err instanceof Error ? err.message : err);
+        console.warn('[logistics-news] Gemini primary failed, falling back:', err instanceof Error ? err.message : err);
       }
     }
 
-    if (hasOpenRouter) {
+    // Fetch real live RSS headlines once for Tier 2 (OpenRouter synthesis) and Tier 3 (direct verified RSS)
+    let rssItems: RssHeadline[] = [];
+    try {
+      rssItems = await fetchRealRssHeadlines(topic, customQuery, lang);
+    } catch (err) {
+      console.error('[logistics-news] RSS fetch failed:', err instanceof Error ? err.message : err);
+    }
+
+    // Tier 2: OpenRouter :free synthesis over verified RSS headlines
+    if (hasOpenRouter && rssItems.length > 0) {
       try {
-        const entry = await fetchViaOpenRouter({ topic, customQuery, lang });
+        const entry = await fetchViaOpenRouter({ topic, customQuery, lang, rssItems });
         NEWS_CACHE.set(cacheKey, entry);
         return res.json({ ...entry, cached: false });
       } catch (err) {
         console.error('[logistics-news] OpenRouter fallback failed:', err instanceof Error ? err.message : err);
-        res.setHeader('Cache-Control', 'no-store');
-        const status = classifyErrorStatus(primaryError ?? err);
-        return res.status(status).json({
-          error:
-            status === 429
-              ? lang === 'es'
-                ? 'Se alcanzó el límite temporal en ambos proveedores (Gemini y OpenRouter :free). Intenta de nuevo en unos instantes.'
-                : 'Both Gemini and OpenRouter :free hit temporary rate limits. Please retry shortly.'
-              : lang === 'es'
-                ? 'No se pudieron obtener las noticias en tiempo real en este momento. Intenta refrescar.'
-                : 'Could not retrieve real-time logistics news right now. Please try refreshing.',
-          code: status === 429 ? 'RATE_LIMITED' : 'UPSTREAM_ERROR',
-        });
       }
+    }
+
+    // Tier 3: Direct verified Google News RSS headlines (real titles, dates, links — never fabricated)
+    if (rssItems.length > 0) {
+      const entry = buildDirectRssEntry(rssItems, topic, customQuery, lang);
+      NEWS_CACHE.set(cacheKey, entry);
+      return res.json({ ...entry, cached: false });
     }
 
     res.setHeader('Cache-Control', 'no-store');
     const status = classifyErrorStatus(primaryError);
-    return res.status(status).json({
+    return res.status(hasGemini || hasOpenRouter ? status : 503).json({
       error:
-        status === 429
-          ? lang === 'es'
-            ? 'Se ha alcanzado el límite temporal de cuota de Gemini. Agrega OPENROUTER_API_KEY como respaldo gratuito o reintenta en unos instantes.'
-            : 'Gemini quota limit reached temporarily. Add OPENROUTER_API_KEY as a free backup or retry shortly.'
-          : status === 403
-            ? lang === 'es'
-              ? 'La clave GEMINI_API_KEY no es válida o carece de permisos.'
-              : 'The GEMINI_API_KEY is invalid or missing permissions.'
-            : lang === 'es'
-              ? 'No se pudieron obtener las noticias en tiempo real en este momento. Intenta refrescar.'
-              : 'Could not retrieve real-time logistics news right now. Please try refreshing.',
+        lang === 'es'
+          ? 'No se pudieron obtener noticias en tiempo real en este momento. Intenta refrescar.'
+          : 'Could not retrieve real-time logistics news right now. Please try refreshing.',
       code: status === 429 ? 'RATE_LIMITED' : status === 403 ? 'AUTH_ERROR' : 'UPSTREAM_ERROR',
     });
   });

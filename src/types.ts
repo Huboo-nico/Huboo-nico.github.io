@@ -90,6 +90,6 @@ export interface LogisticsNewsResponse {
   sources: GroundedSource[];
   queryUsed: string;
   cached?: boolean;
-  provider?: 'gemini' | 'openrouter';
+  provider?: 'gemini' | 'openrouter' | 'rss';
   fallbackUsed?: boolean;
 }

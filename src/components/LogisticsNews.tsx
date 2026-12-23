@@ -262,7 +262,11 @@ export const LogisticsNews: React.FC<LogisticsNewsProps> = ({ currentLang }) => 
                   ? ' · OpenRouter :free'
                   : data?.provider === 'gemini'
                     ? ' · Gemini'
-                    : ''}
+                    : data?.provider === 'rss'
+                      ? currentLang === 'es'
+                        ? ' · RSS directo'
+                        : ' · Direct RSS'
+                      : ''}
                 {data?.cached ? ` · ${copy.cachedNote}` : ''}
               </span>
             )}
