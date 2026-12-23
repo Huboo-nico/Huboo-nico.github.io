@@ -1,187 +1,124 @@
-import React, { useState } from 'react';
-import { Globe, Calendar, Menu, X, ArrowUpRight } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Menu, X } from 'lucide-react';
 import { Language } from '../types';
 import { translations } from '../data/translations';
 
 interface HeaderProps {
   currentLang: Language;
   onToggleLang: () => void;
-  onOpenQuoteModal: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({
-  currentLang,
-  onToggleLang,
-  onOpenQuoteModal,
-}) => {
+const BOOKING_URL =
+  'https://outlook.office.com/bookwithme/user/d6afa597286e4db3953054334ee721af@huboo.com/meetingtype/hEyaWmOHkUytX520BxtFuQ2?anonymous&ep=mLinkFromTile';
+
+export const Header: React.FC<HeaderProps> = ({ currentLang, onToggleLang }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const t = translations[currentLang].nav;
 
-  const BOOKING_URL =
-    'https://outlook.office.com/bookwithme/user/d6afa597286e4db3953054334ee721af@huboo.com/meetingtype/hEyaWmOHkUytX520BxtFuQ2?anonymous&ep=mLinkFromTile';
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 40);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const navLinks = [
+    { href: '#soluciones', label: t.solutions },
+    { href: '#mapa-global', label: t.globalMap },
+    { href: '#integraciones', label: t.integrations },
+    { href: '#calculadora', label: t.calculator },
+    { href: '#noticias', label: t.news },
+  ];
 
   return (
-    <header className="fixed top-0 left-0 w-full z-40 bg-[#fdf8f9]/90 backdrop-blur-md border-b border-purple-100/60 shadow-[0_1px_12px_rgba(0,0,0,0.03)]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
-        {/* Zone 1: Single element wordmark */}
-        <a href="#inicio" className="flex items-center gap-2.5 group">
-          <div className="w-10 h-10 rounded-2xl bg-[#6b4cbb] flex items-center justify-center text-white font-black text-xl shadow-md shadow-[#6b4cbb]/25 group-hover:scale-105 transition-transform">
-            H
-          </div>
-          <span className="text-2xl font-black tracking-tight text-[#1c1b1c]">
-            huboo<span className="text-[#6b4cbb]">.</span>
-          </span>
+    <header
+      className={`fixed top-0 left-0 w-full z-40 transition-colors duration-200 ${
+        scrolled
+          ? 'bg-[#FAF9FC]/95 backdrop-blur-md border-b border-[#E7E2F0] text-[#14111F]'
+          : 'bg-[#0D0A1A]/75 backdrop-blur-md border-b border-white/10 text-white'
+      }`}
+    >
+      <div className="max-w-7xl mx-auto px-5 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+        {/* Zone 1: Single text element wordmark */}
+        <a
+          href="#inicio"
+          className="font-display text-2xl font-bold tracking-tight whitespace-nowrap shrink-0"
+        >
+          huboo
         </a>
 
-        {/* Zone 2: 4-6 clean text navigation links */}
-        <nav className="hidden lg:flex items-center gap-7 text-sm font-semibold text-neutral-600">
-          <a
-            href="#soluciones"
-            className="hover:text-[#5332a1] transition-colors py-1"
-          >
-            {t.solutions}
-          </a>
-          <a
-            href="#integraciones"
-            className="hover:text-[#5332a1] transition-colors py-1"
-          >
-            {t.integrations}
-          </a>
-          <a
-            href="#calculadora"
-            className="hover:text-[#5332a1] transition-colors py-1"
-          >
-            {t.calculator}
-          </a>
-          <a
-            href="#tracking-demo"
-            className="hover:text-[#5332a1] transition-colors py-1"
-          >
-            {t.tracking}
-          </a>
-          <a
-            href="#casos-de-exito"
-            className="hover:text-[#5332a1] transition-colors py-1"
-          >
-            {t.caseStudies}
-          </a>
-          <a
-            href="#partner"
-            className="hover:text-[#5332a1] transition-colors py-1 flex items-center gap-1.5"
-          >
-            <span>{t.partner}</span>
-            <span className="w-2 h-2 rounded-full bg-[#25D366] animate-pulse"></span>
-          </a>
+        {/* Zone 2: 5 concise single-line nav links */}
+        <nav className="hidden md:flex items-center gap-7 text-sm font-medium">
+          {navLinks.map((link) => (
+            <a
+              key={link.href}
+              href={link.href}
+              className={`whitespace-nowrap shrink-0 transition-colors underline-offset-4 hover:underline ${
+                scrolled ? 'text-[#474157] hover:text-[#14111F]' : 'text-white/75 hover:text-white'
+              }`}
+            >
+              {link.label}
+            </a>
+          ))}
         </nav>
 
-        {/* Zone 3: Actions + Language Toggle */}
-        <div className="flex items-center gap-2 sm:gap-3">
-          {/* Language Switcher */}
+        {/* Zone 3: Compact language switcher + 1 primary action */}
+        <div className="flex items-center gap-3 shrink-0">
           <button
+            type="button"
             onClick={onToggleLang}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-bold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 transition-colors"
-            title="Cambiar idioma / Switch language"
-            aria-label="Cambiar idioma"
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold transition-colors whitespace-nowrap shrink-0 border ${
+              scrolled
+                ? 'border-[#DCD5E8] text-[#3E384E] hover:border-[#5B35B5] hover:text-[#5B35B5]'
+                : 'border-white/20 text-white/85 hover:border-white/50 hover:text-white'
+            }`}
+            aria-label={currentLang === 'es' ? 'Switch to English' : 'Cambiar a español'}
           >
-            <Globe className="w-3.5 h-3.5 text-[#5332a1]" />
-            <span className="uppercase">{currentLang === 'es' ? '🇪🇸 ES' : '🇬🇧 EN'}</span>
+            {currentLang === 'es' ? 'EN' : 'ES'}
           </button>
 
-          {/* Quick Quote Action */}
-          <button
-            onClick={onOpenQuoteModal}
-            className="hidden sm:inline-flex items-center justify-center px-4 py-2.5 rounded-full text-xs font-bold text-[#5332a1] bg-[#eee6f8] hover:bg-[#cfbdff] transition-all whitespace-nowrap"
-          >
-            {t.quote}
-          </button>
-
-          {/* Primary Meeting CTA */}
           <a
             href={BOOKING_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2.5 rounded-full text-xs font-bold text-white bg-[#6b4cbb] hover:bg-[#5332a1] shadow-md shadow-[#6b4cbb]/25 hover:scale-105 transition-all whitespace-nowrap"
+            className="hidden sm:inline-flex items-center justify-center px-4 py-2 rounded-lg text-xs font-semibold bg-[#6B4CBB] hover:bg-[#5534A8] text-white transition-colors whitespace-nowrap shrink-0"
           >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>{t.bookCall}</span>
-            <ArrowUpRight className="w-3.5 h-3.5 opacity-80" />
+            {t.bookCall}
           </a>
 
-          {/* Mobile hamburger */}
           <button
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="lg:hidden p-2 rounded-xl text-neutral-700 hover:bg-neutral-100 transition-colors"
-            aria-label="Abrir menú"
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            className="md:hidden p-2 rounded-lg transition-colors"
+            aria-label={currentLang === 'es' ? 'Abrir menú' : 'Toggle menu'}
           >
-            {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
         </div>
       </div>
 
-      {/* Mobile Drawer */}
+      {/* Mobile navigation drawer */}
       {mobileMenuOpen && (
-        <div className="lg:hidden bg-[#fdf8f9] border-b border-purple-100 px-6 py-5 space-y-3 shadow-lg">
-          <a
-            href="#soluciones"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-semibold text-neutral-800 hover:text-[#5332a1] py-2"
-          >
-            {t.solutions}
-          </a>
-          <a
-            href="#integraciones"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-semibold text-neutral-800 hover:text-[#5332a1] py-2"
-          >
-            {t.integrations}
-          </a>
-          <a
-            href="#calculadora"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-semibold text-neutral-800 hover:text-[#5332a1] py-2"
-          >
-            {t.calculator}
-          </a>
-          <a
-            href="#tracking-demo"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-semibold text-neutral-800 hover:text-[#5332a1] py-2"
-          >
-            {t.tracking}
-          </a>
-          <a
-            href="#casos-de-exito"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-semibold text-neutral-800 hover:text-[#5332a1] py-2"
-          >
-            {t.caseStudies}
-          </a>
-          <a
-            href="#partner"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-semibold text-neutral-800 hover:text-[#5332a1] py-2"
-          >
-            {t.partner}
-          </a>
-          <div className="pt-3 border-t border-neutral-200 flex flex-col gap-2.5">
-            <button
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onOpenQuoteModal();
-              }}
-              className="w-full py-2.5 px-4 rounded-full text-xs font-bold text-center text-[#5332a1] bg-[#eee6f8]"
-            >
-              {t.quote}
-            </button>
+        <div className="md:hidden bg-[#FAF9FC] text-[#14111F] border-b border-[#E7E2F0] px-5 py-4 space-y-2">
+          {navLinks.map((link) => (
             <a
-              href={BOOKING_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full py-2.5 px-4 rounded-full text-xs font-bold text-center text-white bg-[#6b4cbb]"
+              key={link.href}
+              href={link.href}
+              onClick={() => setMobileMenuOpen(false)}
+              className="block py-2 text-sm font-medium text-[#3E384E] hover:text-[#5B35B5]"
             >
-              {t.bookCall}
+              {link.label}
             </a>
-          </div>
+          ))}
+          <a
+            href={BOOKING_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-2 block w-full py-2.5 px-4 rounded-lg text-center text-sm font-semibold bg-[#6B4CBB] text-white"
+          >
+            {t.bookCall}
+          </a>
         </div>
       )}
     </header>

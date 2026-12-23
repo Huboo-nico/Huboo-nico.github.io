@@ -1,144 +1,128 @@
-import React, { useState, useEffect } from 'react';
-import { Package, TrendingUp, CheckCircle, Truck, Sparkles } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, Truck } from 'lucide-react';
 import { INITIAL_LIVE_ACTIVITIES } from '../data/integrations';
-import { LiveActivity } from '../types';
+import { Language, LiveActivity } from '../types';
+import { translations } from '../data/translations';
 
-export const LiveHubPreview: React.FC = () => {
+interface LiveHubPreviewProps {
+  currentLang: Language;
+}
+
+export const LiveHubPreview: React.FC<LiveHubPreviewProps> = ({ currentLang }) => {
+  const t = translations[currentLang].livePreview;
   const [activities, setActivities] = useState<LiveActivity[]>(INITIAL_LIVE_ACTIVITIES);
   const [ordersToday, setOrdersToday] = useState(1482);
-  const [pulseActive, setPulseActive] = useState(false);
+  const [flash, setFlash] = useState(false);
 
-  // Micro-tick simulating real dispatches in Madrid & Barcelona
   useEffect(() => {
     const interval = setInterval(() => {
       setOrdersToday((prev) => prev + 1);
-      setPulseActive(true);
+      setFlash(true);
 
-      const carriers = ['GLS Express', 'SEUR Frío', 'Correos Express', 'Paack 24h', 'DHL Parcel'];
+      const carriers = ['GLS Express', 'SEUR 24h', 'Correos Express', 'Paack Next-Day', 'DHL Parcel'];
       const channels = ['Shopify', 'WooCommerce', 'TikTok Shop', 'Amazon FBM', 'Miravia'];
-      const randomOrder = `#HB-${Math.random() > 0.5 ? 'MAD' : 'BCN'}-${Math.floor(1000 + Math.random() * 9000)}`;
-      
-      const newActivity: LiveActivity = {
-        id: Date.now().toString(),
+      const statuses: LiveActivity['statusKey'][] = ['shipped', 'packed', 'outForDelivery', 'synced'];
+      const hubCode = Math.random() > 0.45 ? 'MAD' : 'BCN';
+
+      const next: LiveActivity = {
+        id: String(Date.now()),
         channel: channels[Math.floor(Math.random() * channels.length)],
-        orderNumber: randomOrder,
+        orderNumber: `#HB-${hubCode}-${Math.floor(1000 + Math.random() * 9000)}`,
         itemCount: Math.floor(1 + Math.random() * 3),
-        status: 'Enviado',
+        statusKey: statuses[Math.floor(Math.random() * statuses.length)],
         carrier: carriers[Math.floor(Math.random() * carriers.length)],
-        timeAgo: 'ahora mismo',
+        minutesAgo: 0,
       };
 
-      setActivities((prev) => [newActivity, ...prev.slice(0, 3)]);
-
-      setTimeout(() => setPulseActive(false), 800);
-    }, 11000);
+      setActivities((prev) => [next, ...prev.slice(0, 3)]);
+      setTimeout(() => setFlash(false), 600);
+    }, 9500);
 
     return () => clearInterval(interval);
   }, []);
 
   return (
-    <div className="relative rounded-3xl bg-white p-5 sm:p-7 shadow-2xl shadow-purple-950/10 border border-purple-100/80">
-      {/* Top Bar of Preview */}
-      <div className="flex items-center justify-between pb-4 border-b border-neutral-100">
-        <div className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-full bg-red-400"></span>
-          <span className="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
-          <span className="w-2.5 h-2.5 rounded-full bg-[#25D366]"></span>
-          <span className="text-xs font-mono text-neutral-400 ml-2">huboo-live-core.es</span>
-        </div>
-        <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#00696c] bg-[#e3fafc] px-3 py-1 rounded-full">
-          <span className="w-2 h-2 rounded-full bg-[#25D366] animate-pulse"></span>
-          <span>Hubs Madrid & Barcelona Activos</span>
-        </div>
-      </div>
-
-      {/* Main Metric Card */}
-      <div className="my-5 p-5 rounded-2xl bg-[#eee6f8]/70 border border-purple-200/50">
-        <div className="flex items-center justify-between">
-          <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-[#493877]">
-              Pedidos procesados hoy
-            </span>
-            <div
-              className={`text-4xl sm:text-5xl font-black text-neutral-900 mt-1 transition-transform duration-300 ${
-                pulseActive ? 'scale-105 text-[#6b4cbb]' : ''
-              }`}
-            >
-              {ordersToday.toLocaleString('es-ES')}
-            </div>
-          </div>
-          <div className="w-12 h-12 rounded-2xl bg-[#6b4cbb] text-white flex items-center justify-center shadow-md shadow-[#6b4cbb]/30">
-            <Package className="w-6 h-6" />
-          </div>
-        </div>
-
-        {/* Dynamic Mini Sparkline */}
-        <div className="mt-4 pt-2">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-neutral-500 mb-1">
-            <span>Ritmo de preparación por hora</span>
-            <span className="text-[#00696c] flex items-center gap-1">
-              <TrendingUp className="w-3.5 h-3.5" /> +14% vs ayer
-            </span>
-          </div>
-          <svg
-            className="w-full h-8 text-[#6b4cbb]"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            viewBox="0 0 240 35"
-          >
-            <polyline
-              points="0,28 30,24 60,30 90,14 120,18 150,8 180,12 210,4 240,10"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <circle className="fill-[#6b4cbb]" cx="240" cy="10" r="3" />
-          </svg>
-        </div>
-      </div>
-
-      {/* Feed of dispatches */}
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between text-xs font-bold text-neutral-400 uppercase tracking-wider px-1">
-          <span>Flujo de almacén en directo</span>
-          <span className="flex items-center gap-1 text-[#493877]">
-            <Sparkles className="w-3 h-3 text-[#6b4cbb]" /> Auto-sync
+    <div className="rounded-2xl bg-[#130E26]/88 backdrop-blur-xl border border-white/12 p-6 text-white h-full flex flex-col justify-between gap-6">
+      <div className="space-y-5">
+        {/* Top quiet metadata header */}
+        <div className="flex items-center justify-between gap-3 pb-4 border-b border-white/10 text-xs text-white/65">
+          <span className="font-medium truncate">{t.hubTitle}</span>
+          <span className="font-mono text-[#6CE5E8] whitespace-nowrap shrink-0">
+            {t.cutoffLabel}
           </span>
         </div>
 
-        {activities.map((item) => (
-          <div
-            key={item.id}
-            className="p-3 rounded-xl bg-neutral-50 hover:bg-[#eee6f8]/40 border border-neutral-100 flex items-center justify-between transition-colors"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-white shadow-sm flex items-center justify-center text-[#5332a1]">
-                <Truck className="w-4 h-4" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-neutral-900">{item.orderNumber}</span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-100/70 text-[#5332a1] font-semibold">
-                    {item.channel}
-                  </span>
-                </div>
-                <p className="text-[11px] text-neutral-500">{item.carrier} · {item.timeAgo}</p>
-              </div>
-            </div>
-
-            <div className="text-right">
-              <span className="text-xs font-bold text-[#00696c] flex items-center gap-1">
-                <CheckCircle className="w-3 h-3" /> {item.status}
-              </span>
-            </div>
+        {/* Main figure */}
+        <div>
+          <p className="text-xs text-white/60 mb-1">{t.ordersToday}</p>
+          <div className="flex items-baseline justify-between gap-4">
+            <span
+              className={`font-display font-mono tabular text-4xl sm:text-5xl font-bold tracking-tight transition-colors duration-200 ${
+                flash ? 'text-[#6CE5E8]' : 'text-white'
+              }`}
+            >
+              {ordersToday.toLocaleString(currentLang === 'es' ? 'es-ES' : 'en-US')}
+            </span>
+            <span className="text-xs font-medium text-[#6CE5E8] whitespace-nowrap">
+              {t.throughputNote}
+            </span>
           </div>
-        ))}
+
+          {/* Crisp minimal sparkline */}
+          <svg
+            className="w-full h-10 mt-4 text-[#6CE5E8]"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            viewBox="0 0 280 40"
+            aria-hidden="true"
+          >
+            <polyline
+              points="0,33 34,27 68,31 102,18 136,22 170,11 204,16 238,7 274,10"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle className="fill-[#6CE5E8]" cx="274" cy="10" r="3" />
+          </svg>
+        </div>
+
+        {/* Dispatch feed */}
+        <div className="space-y-1">
+          <p className="text-xs text-white/50 pb-2">{t.feedTitle}</p>
+          <div className="divide-y divide-white/8">
+            {activities.map((item) => (
+              <div
+                key={item.id}
+                className="py-3 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Truck className="w-4 h-4 text-[#A993EA] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs text-white font-medium flex items-center gap-1.5 truncate">
+                      <span className="font-mono">{item.orderNumber}</span>
+                      <span className="text-white/35" aria-hidden="true">·</span>
+                      <span className="text-white/75">{item.channel}</span>
+                    </div>
+                    <p className="text-[11px] text-white/50 truncate">
+                      {item.carrier} ·{' '}
+                      {item.minutesAgo === 0 ? t.justNow : `${item.minutesAgo} ${t.minAgo}`}
+                    </p>
+                  </div>
+                </div>
+
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-[#6CE5E8] whitespace-nowrap shrink-0">
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{t.statuses[item.statusKey]}</span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
 
-      {/* Bottom Floating Tag */}
-      <div className="mt-4 pt-3 border-t border-neutral-100 flex items-center justify-between text-xs text-neutral-500">
-        <span className="font-semibold text-neutral-700">Tasa de corte diario: 18:00h</span>
-        <span className="text-[#6b4cbb] font-bold">Entrega en 24h garantizada</span>
+      <div className="pt-4 border-t border-white/10 flex items-center justify-between text-xs text-white/60">
+        <span>{t.deliveryLabel}</span>
+        <span className="font-mono text-white/80">MAD · BCN · BRS</span>
       </div>
     </div>
   );

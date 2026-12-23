@@ -1,129 +1,109 @@
-import React, { useState, useId } from 'react';
-import { Calculator as CalcIcon, Clock, DollarSign, Award, ArrowRight, CheckCircle2 } from 'lucide-react';
-import { Language } from '../types';
+import React, { useId, useState } from 'react';
+import { ArrowRight, Check } from 'lucide-react';
+import { Language, QuoteInitialData } from '../types';
 import { translations } from '../data/translations';
 
 interface CalculatorProps {
   currentLang: Language;
-  onOpenQuoteWithData: (data: { orders: number; storage: string; dest: string }) => void;
+  onOpenQuoteWithData: (data: QuoteInitialData) => void;
 }
 
-export const Calculator: React.FC<CalculatorProps> = ({ currentLang, onOpenQuoteWithData }) => {
+export const Calculator: React.FC<CalculatorProps> = ({
+  currentLang,
+  onOpenQuoteWithData,
+}) => {
   const t = translations[currentLang].calculator;
-  const ordersInputId = useId();
-  const itemsInputId = useId();
+  const ordersId = useId();
+  const itemsId = useId();
 
-  const [orders, setOrders] = useState<number>(1200);
-  const [itemsPerOrder, setItemsPerOrder] = useState<number>(2);
-  const [storageTier, setStorageTier] = useState<number>(1);
-  const [destTier, setDestTier] = useState<number>(0);
+  const [orders, setOrders] = useState(1200);
+  const [itemsPerOrder, setItemsPerOrder] = useState(2);
+  const [storageTier, setStorageTier] = useState(1);
+  const [destTier, setDestTier] = useState(0);
 
-  // Calculations
-  // Average minutes to pick, pack, label self-fulfillment: ~7 minutes per parcel
-  const hoursSavedPerMonth = Math.round((orders * 7) / 60);
-  // Average savings per parcel compared to individual carrier contracts: ~€1.40 - €2.20 per parcel
-  const estimatedSavingsEuro = Math.round(orders * (destTier === 2 ? 2.6 : 1.75));
-  // Accuracy metric
+  const minutesPerOrder = 5.5 + (itemsPerOrder - 1) * 1.1;
+  const hoursSavedPerMonth = Math.round((orders * minutesPerOrder) / 60);
+  const savingsRate = destTier === 2 ? 2.6 : destTier === 1 ? 2.05 : 1.75;
+  const estimatedSavingsEuro = Math.round(orders * savingsRate);
   const accuracy = '99.85%';
 
-  const handleRequestQuote = () => {
-    onOpenQuoteWithData({
-      orders,
-      storage: t.storageOptions[storageTier],
-      dest: t.destOptions[destTier],
-    });
-  };
-
   return (
-    <section id="calculadora" className="py-20 lg:py-28 bg-[#f7f2f8]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center max-w-3xl mx-auto mb-16 space-y-3">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100/80 text-[#5332a1] text-xs font-bold uppercase tracking-wider">
-            <CalcIcon className="w-3.5 h-3.5" />
-            <span>{t.badge}</span>
-          </div>
-          <h2 className="text-3xl sm:text-5xl font-black text-neutral-900 tracking-tight text-balance">
+    <section
+      id="calculadora"
+      className="py-20 lg:py-28 bg-[#FAF9FC] border-t border-[#EAE5F2]"
+    >
+      <div className="max-w-7xl mx-auto px-5 sm:px-6 lg:px-8">
+        <div className="max-w-2xl space-y-3 mb-12">
+          <p className="text-xs font-medium text-[#5B35B5] tracking-wide">{t.kicker}</p>
+          <h2 className="text-3xl sm:text-5xl font-bold tracking-tight leading-[1.08] text-balance text-[#14111F]">
             {t.title}
           </h2>
-          <p className="text-neutral-600 text-base sm:text-lg">
-            {t.subtitle}
-          </p>
+          <p className="text-base text-[#544E63] leading-relaxed">{t.subtitle}</p>
         </div>
 
-        {/* 2-Column Calculator Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch max-w-6xl mx-auto">
-          {/* Left: Input controls */}
-          <div className="lg:col-span-7 bg-white p-6 sm:p-8 rounded-3xl border border-purple-100 shadow-xl shadow-purple-900/5 space-y-8">
-            {/* Slider 1: Monthly Orders */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <label htmlFor={ordersInputId} className="text-sm font-bold text-neutral-800">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          {/* Controls */}
+          <div className="lg:col-span-7 rounded-2xl bg-white border border-[#E5DFEF] p-6 sm:p-8 flex flex-col justify-between gap-7">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor={ordersId} className="text-sm font-semibold text-[#14111F]">
                   {t.monthlyOrders}
                 </label>
-                <span className="text-lg font-black text-[#5332a1] bg-purple-50 px-3 py-1 rounded-xl">
-                  {orders.toLocaleString('es-ES')} envíos/mes
+                <span className="font-mono tabular text-base font-semibold text-[#5B35B5]">
+                  {orders.toLocaleString(currentLang === 'es' ? 'es-ES' : 'en-US')} {t.ordersUnit}
                 </span>
               </div>
               <input
-                id={ordersInputId}
+                id={ordersId}
                 type="range"
-                min="100"
-                max="10000"
-                step="100"
+                min={100}
+                max={10000}
+                step={100}
                 value={orders}
                 onChange={(e) => setOrders(Number(e.target.value))}
-                className="w-full h-2.5 bg-neutral-200 rounded-lg appearance-none cursor-pointer accent-[#6b4cbb]"
+                className="w-full huboo-range"
               />
-              <div className="flex justify-between text-xs text-neutral-400 font-semibold">
+              <div className="flex justify-between text-[11px] font-mono text-[#8A8399]">
                 <span>100</span>
-                <span>2.500</span>
-                <span>5.000</span>
-                <span>10.000+</span>
+                <span>2,500</span>
+                <span>5,000</span>
+                <span>10,000+</span>
               </div>
             </div>
 
-            {/* Slider 2: Items per order */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <label htmlFor={itemsInputId} className="text-sm font-bold text-neutral-800">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor={itemsId} className="text-sm font-semibold text-[#14111F]">
                   {t.itemsPerOrder}
                 </label>
-                <span className="text-base font-bold text-neutral-900 bg-neutral-100 px-3 py-1 rounded-xl">
-                  {itemsPerOrder} {itemsPerOrder === 1 ? 'artículo' : 'artículos'}
+                <span className="font-mono tabular text-sm font-semibold text-[#14111F]">
+                  {itemsPerOrder} {itemsPerOrder === 1 ? t.itemSingular : t.itemPlural}
                 </span>
               </div>
               <input
-                id={itemsInputId}
+                id={itemsId}
                 type="range"
-                min="1"
-                max="6"
-                step="1"
+                min={1}
+                max={6}
+                step={1}
                 value={itemsPerOrder}
                 onChange={(e) => setItemsPerOrder(Number(e.target.value))}
-                className="w-full h-2.5 bg-neutral-200 rounded-lg appearance-none cursor-pointer accent-[#6b4cbb]"
+                className="w-full huboo-range"
               />
-              <div className="flex justify-between text-xs text-neutral-400 font-semibold">
-                <span>1 unidad</span>
-                <span>3 unidades</span>
-                <span>6+ unidades</span>
-              </div>
             </div>
 
-            {/* Buttons: Storage Footprint */}
-            <div className="space-y-3">
-              <label className="text-sm font-bold text-neutral-800 block">
-                {t.storageNeed}
-              </label>
-              <div className="grid grid-cols-2 gap-2.5">
+            <div className="space-y-2.5">
+              <span className="text-sm font-semibold text-[#14111F] block">{t.storageNeed}</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {t.storageOptions.map((opt, idx) => (
                   <button
                     key={opt}
                     type="button"
                     onClick={() => setStorageTier(idx)}
-                    className={`py-2.5 px-3 rounded-2xl text-xs font-bold text-left transition-all border ${
+                    className={`py-2.5 px-3.5 rounded-xl text-xs font-semibold text-left border transition-colors ${
                       storageTier === idx
-                        ? 'bg-[#6b4cbb] text-white border-[#6b4cbb] shadow-sm'
-                        : 'bg-neutral-50 text-neutral-700 border-neutral-200 hover:bg-neutral-100'
+                        ? 'bg-[#14111F] text-white border-[#14111F]'
+                        : 'bg-[#FAF9FC] text-[#474157] border-[#E5DFEF] hover:border-[#5B35B5]'
                     }`}
                   >
                     {opt}
@@ -132,102 +112,81 @@ export const Calculator: React.FC<CalculatorProps> = ({ currentLang, onOpenQuote
               </div>
             </div>
 
-            {/* Radio / Buttons: Destination Mix */}
-            <div className="space-y-3">
-              <label className="text-sm font-bold text-neutral-800 block">
-                {t.destinations}
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {t.destOptions.map((dest, idx) => (
+            <div className="space-y-2.5">
+              <span className="text-sm font-semibold text-[#14111F] block">{t.destinations}</span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {t.destOptions.map((opt, idx) => (
                   <button
-                    key={dest}
+                    key={opt}
                     type="button"
                     onClick={() => setDestTier(idx)}
-                    className={`py-2 px-3 rounded-2xl text-xs font-semibold text-center transition-all border ${
+                    className={`py-2.5 px-3 rounded-xl text-xs font-semibold text-center border transition-colors ${
                       destTier === idx
-                        ? 'bg-[#00696c] text-white border-[#00696c] shadow-sm'
-                        : 'bg-neutral-50 text-neutral-700 border-neutral-200 hover:bg-neutral-100'
+                        ? 'bg-[#0A7377] text-white border-[#0A7377]'
+                        : 'bg-[#FAF9FC] text-[#474157] border-[#E5DFEF] hover:border-[#0A7377]'
                     }`}
                   >
-                    {dest}
+                    {opt}
                   </button>
                 ))}
               </div>
             </div>
           </div>
 
-          {/* Right: Results Card */}
-          <div className="lg:col-span-5 bg-[#5332a1] text-white p-7 sm:p-9 rounded-3xl shadow-2xl shadow-[#5332a1]/30 flex flex-col justify-between relative overflow-hidden">
-            {/* Background ambient shape */}
-            <div className="absolute -top-16 -right-16 w-56 h-56 bg-white/10 rounded-full blur-2xl pointer-events-none" />
+          {/* Results panel */}
+          <div className="lg:col-span-5 rounded-2xl bg-[#140F28] text-white p-6 sm:p-8 flex flex-col justify-between gap-8">
+            <div className="space-y-6">
+              <p className="text-xs font-medium text-[#6CE5E8]">{t.resultsTitle}</p>
 
-            <div className="space-y-6 relative z-10">
-              <span className="text-xs font-bold uppercase tracking-wider text-[#8af3f7]">
-                {t.resultsTitle}
-              </span>
+              <div className="divide-y divide-white/10">
+                <div className="pb-5">
+                  <p className="text-xs text-white/60">{t.hoursLabel}</p>
+                  <p className="font-display font-mono tabular text-4xl font-bold text-white mt-1">
+                    ~{hoursSavedPerMonth.toLocaleString(currentLang === 'es' ? 'es-ES' : 'en-US')} h
+                  </p>
+                  <p className="text-xs text-white/55 mt-1">{t.hoursSub}</p>
+                </div>
 
-              {/* Metric 1: Hours Saved */}
-              <div className="p-4 rounded-2xl bg-white/10 border border-white/15">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center text-[#8af3f7]">
-                    <Clock className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="text-3xl font-black text-white tabular-nums">
-                      ~{hoursSavedPerMonth} h/mes
-                    </div>
-                    <p className="text-xs text-white/70">{t.hoursSub}</p>
-                  </div>
+                <div className="py-5">
+                  <p className="text-xs text-white/60">{t.savingsLabel}</p>
+                  <p className="font-display font-mono tabular text-4xl font-bold text-[#6CE5E8] mt-1">
+                    ~€{estimatedSavingsEuro.toLocaleString(currentLang === 'es' ? 'es-ES' : 'en-US')}
+                  </p>
+                  <p className="text-xs text-white/55 mt-1">{t.savingsSub}</p>
+                </div>
+
+                <div className="pt-5 flex items-center justify-between text-sm">
+                  <span className="text-white/65">{t.accuracyLabel}</span>
+                  <span className="font-mono tabular font-semibold text-white">{accuracy}</span>
                 </div>
               </div>
 
-              {/* Metric 2: Estimated Carrier Savings */}
-              <div className="p-4 rounded-2xl bg-white/10 border border-white/15">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center text-[#25D366]">
-                    <DollarSign className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="text-3xl font-black text-[#8af3f7] tabular-nums">
-                      ~{estimatedSavingsEuro.toLocaleString('es-ES')} €/mes
-                    </div>
-                    <p className="text-xs text-white/70">{t.savingsSub}</p>
-                  </div>
+              <div className="space-y-2 pt-2 text-xs text-white/75">
+                <div className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-[#6CE5E8] shrink-0 mt-0.5" />
+                  <span>{t.noteCarrier}</span>
                 </div>
-              </div>
-
-              {/* Metric 3: Accuracy */}
-              <div className="flex items-center justify-between px-2 text-xs text-white/80">
-                <span className="flex items-center gap-1.5">
-                  <Award className="w-4 h-4 text-[#8af3f7]" />
-                  <span>{t.errorReduction}:</span>
-                </span>
-                <span className="font-bold text-white text-sm">{accuracy} de precisión</span>
-              </div>
-
-              <div className="space-y-2 pt-2 text-xs text-white/80 border-t border-white/10">
-                <div className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-[#25D366] shrink-0" />
-                  <span>Tarifas negociadas con SEUR, GLS, Correos Express y DHL</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-[#25D366] shrink-0" />
-                  <span>Embalaje a medida y albarán de entrega incluido</span>
+                <div className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-[#6CE5E8] shrink-0 mt-0.5" />
+                  <span>{t.notePack}</span>
                 </div>
               </div>
             </div>
 
-            {/* Bottom CTA to transfer data to quotation */}
-            <div className="pt-6 relative z-10">
-              <button
-                type="button"
-                onClick={handleRequestQuote}
-                className="w-full py-4 px-6 rounded-full bg-[#8af3f7] hover:bg-white text-[#004f52] font-black text-sm shadow-xl flex items-center justify-center gap-2 hover:scale-[1.02] transition-all"
-              >
-                <span>{t.ctaCalculate}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onOpenQuoteWithData({
+                  orders,
+                  storage: t.storageOptions[storageTier],
+                  dest: t.destOptions[destTier],
+                })
+              }
+              className="w-full py-3.5 px-5 rounded-xl bg-[#6CE5E8] hover:bg-white text-[#0D0A1A] text-sm font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
+            >
+              <span>{t.ctaCalculate}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
           </div>
         </div>
       </div>

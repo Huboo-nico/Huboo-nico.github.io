@@ -1,135 +1,143 @@
-import React from 'react';
-import { Calendar, MapPin, CheckCircle2, MessageCircle, ExternalLink } from 'lucide-react';
-import { LinkedInIcon } from './icons/LinkedInIcon';
+import React, { useState } from 'react';
+import { Calendar, Check, Mail, MapPin, MessageCircle } from 'lucide-react';
 import { Language } from '../types';
 import { translations } from '../data/translations';
+import { LinkedInIcon } from './icons/LinkedInIcon';
 
 interface PartnerProfileProps {
   currentLang: Language;
 }
 
+const BOOKING_URL =
+  'https://outlook.office.com/bookwithme/user/d6afa597286e4db3953054334ee721af@huboo.com/meetingtype/hEyaWmOHkUytX520BxtFuQ2?anonymous&ep=mLinkFromTile';
+const MAPS_URL = 'https://maps.app.goo.gl/YLLd1YFuPxkaN7Pb7';
+const LINKEDIN_URL = 'https://www.linkedin.com/in/nicolasjuancoronel';
+const EMAIL = 'nicolas.coronel@huboo.com';
+const WHATSAPP_URL =
+  'https://wa.me/34674355737?text=Hola%20Nicolas,%20quiero%20agendar%20una%20charla%20sobre%20Huboo';
+
 export const PartnerProfile: React.FC<PartnerProfileProps> = ({ currentLang }) => {
   const t = translations[currentLang].partner;
-
-  const BOOKING_URL =
-    'https://outlook.office.com/bookwithme/user/d6afa597286e4db3953054334ee721af@huboo.com/meetingtype/hEyaWmOHkUytX520BxtFuQ2?anonymous&ep=mLinkFromTile';
-  const MAPS_URL = 'https://maps.app.goo.gl/YLLd1YFuPxkaN7Pb7';
-  const LINKEDIN_URL = 'https://www.linkedin.com/in/nicolasjuancoronel';
-  const WHATSAPP_URL = 'https://wa.me/34674355737?text=Hola%20Nicolas,%20quiero%20conocer%20mas%20sobre%20Huboo';
+  const [imgFailed, setImgFailed] = useState(false);
 
   return (
-    <section id="partner" className="py-20 lg:py-28 bg-[#fdf8f9]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Big Card with Dark Plum Accent & Glow */}
-        <div className="rounded-3xl bg-[#493877] text-white p-6 sm:p-10 lg:p-14 relative overflow-hidden shadow-2xl">
-          {/* Ambient Glow */}
-          <div className="absolute -top-24 -right-24 w-96 h-96 bg-[#6b4cbb]/40 rounded-full blur-[100px] pointer-events-none" />
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center relative z-10">
-            {/* Left: Nicolas Portrait & Details */}
-            <div className="lg:col-span-4 flex flex-col items-center sm:items-start text-center sm:text-left">
-              <div className="relative w-48 h-48 sm:w-56 sm:h-56 rounded-3xl overflow-hidden bg-[#6b4cbb] border-4 border-white/20 shadow-xl group">
+    <section
+      id="contacto"
+      className="bg-[#0D0A1A] text-white py-20 lg:py-24 border-t border-white/10"
+    >
+      <div className="max-w-7xl mx-auto px-5 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
+          {/* Editorial portrait frame */}
+          <div className="lg:col-span-5">
+            <div className="relative overflow-hidden rounded-2xl border border-white/12 bg-[#17122B] aspect-[4/5] max-w-md mx-auto lg:mx-0">
+              {!imgFailed ? (
                 <img
                   src="/perfil.png"
-                  alt="Nicolas Coronel - Huboo España"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  onError={(e) => {
-                    e.currentTarget.src =
-                      'https://lh3.googleusercontent.com/aida-public/AB6AXuBJeRiee63xl1wqfGVxtTdfKotwQcopYkSjWW2QHSKlFkD-mY6_PwkQmKkECyrlX9pswKjwT4T-a5DAH-HfTk08-LiLn8xFb7LLDmzPiD_kEy508_DczAV2MubzzPD6ltHdoBEQrHJVuMkSgzE2pjYci1L24Yjp87TGjq-8rTo2cQTMbMFF_JSc0ll8-e1cmVBGOZXdUs4dZ5YyfXFDIgSPp6vw_14VU0GF_E10o0lq7J8FDG_QdD4o';
-                  }}
+                  alt={t.name}
+                  onError={() => setImgFailed(true)}
+                  className="w-full h-full object-cover object-top"
                 />
-                <div className="absolute bottom-2.5 right-2.5 bg-[#25D366] text-white text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1.5 shadow-md">
-                  <span className="w-2 h-2 rounded-full bg-white animate-ping"></span>
-                  <span>{t.statusAvailable}</span>
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center bg-[#1A1430] text-center p-8">
+                  <span className="font-display text-6xl font-bold tracking-tight text-[#B7A1FF]">
+                    NC
+                  </span>
+                  <span className="mt-3 text-sm font-medium text-white/75">{t.name}</span>
+                  <span className="mt-1 text-xs text-white/50">{t.location}</span>
+                </div>
+              )}
+
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#0D0A1A] via-[#0D0A1A]/75 to-transparent"
+              />
+              <div className="absolute inset-x-0 bottom-0 p-6">
+                <p className="font-display text-2xl font-bold text-white leading-tight">
+                  {t.name}
+                </p>
+                <p className="mt-1 text-xs text-white/75">{t.role}</p>
+                <div className="mt-2 inline-flex items-center gap-1.5 text-xs text-[#6CE5E8]">
+                  <MapPin className="w-3.5 h-3.5" />
+                  <span>{t.location}</span>
                 </div>
               </div>
+            </div>
+          </div>
 
-              <div className="mt-4">
-                <h3 className="text-2xl font-black text-white">{t.name}</h3>
-                <p className="text-xs sm:text-sm text-[#8af3f7] font-semibold">{t.role}</p>
-                <p className="text-xs text-white/70 mt-0.5">Madrid / Barcelona • España</p>
-              </div>
+          {/* Partner editorial copy */}
+          <div className="lg:col-span-7 space-y-6">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#6CE5E8]">
+              {t.kicker}
+            </p>
 
-              {/* Direct links */}
-              <div className="flex items-center gap-3 mt-4">
-                <a
-                  href={LINKEDIN_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors"
-                  title="Perfil de LinkedIn"
-                >
-                  <LinkedInIcon className="w-4 h-4" />
-                </a>
-                <a
-                  href={WHATSAPP_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-[#25D366] flex items-center justify-center text-white transition-colors"
-                  title="WhatsApp directo"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                </a>
-                <a
-                  href={MAPS_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors"
-                  title="Ubicación Google Maps"
-                >
-                  <MapPin className="w-4 h-4" />
-                </a>
-              </div>
+            <blockquote className="font-display text-2xl sm:text-3xl lg:text-4xl font-semibold leading-snug text-white text-balance">
+              {t.quote}
+            </blockquote>
+
+            <p className="text-base text-white/72 leading-relaxed max-w-2xl">
+              {t.body}
+            </p>
+
+            <ul className="space-y-3 pt-2">
+              {t.features.map((feat) => (
+                <li key={feat} className="flex items-start gap-3 text-sm text-white/85">
+                  <span className="mt-0.5 w-5 h-5 rounded-full bg-[#6CE5E8]/15 border border-[#6CE5E8]/40 flex items-center justify-center shrink-0">
+                    <Check className="w-3 h-3 text-[#6CE5E8]" />
+                  </span>
+                  <span>{feat}</span>
+                </li>
+              ))}
+            </ul>
+
+            <div className="flex flex-wrap items-center gap-3 pt-4">
+              <a
+                href={BOOKING_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#6B4CBB] hover:bg-[#7D5DD1] text-white text-sm font-semibold transition-colors whitespace-nowrap"
+              >
+                <Calendar className="w-4 h-4" />
+                <span>{t.bookMeeting}</span>
+              </a>
+
+              <a
+                href={MAPS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-white/8 hover:bg-white/14 border border-white/15 text-white text-sm font-semibold transition-colors whitespace-nowrap"
+              >
+                <MapPin className="w-4 h-4 text-[#6CE5E8]" />
+                <span>{t.visitHub}</span>
+              </a>
             </div>
 
-            {/* Right: Message & Key Commitments */}
-            <div className="lg:col-span-8 space-y-6">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-[#8af3f7] text-xs font-bold">
-                <span>🤝</span>
-                <span>{t.badge}</span>
-              </div>
-
-              <blockquote className="text-xl sm:text-2xl font-medium leading-snug text-white/95">
-                {t.quote}
-              </blockquote>
-
-              <p className="text-sm sm:text-base text-white/80 leading-relaxed max-w-2xl">
-                {t.body}
-              </p>
-
-              {/* Features check */}
-              <div className="space-y-2.5 pt-1">
-                {t.features.map((feat) => (
-                  <div key={feat} className="flex items-start gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-[#8af3f7] shrink-0 mt-0.5" />
-                    <span className="text-xs sm:text-sm font-medium text-white/90">{feat}</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex flex-wrap items-center gap-3.5 pt-4">
-                <a
-                  href={BOOKING_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-[#8af3f7] hover:bg-white text-[#004f52] font-black text-xs sm:text-sm shadow-lg hover:scale-105 transition-all"
-                >
-                  <Calendar className="w-4 h-4" />
-                  <span>{t.bookMeeting}</span>
-                </a>
-
-                <a
-                  href={MAPS_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-bold text-xs sm:text-sm transition-all"
-                >
-                  <MapPin className="w-4 h-4" />
-                  <span>{t.visitHub}</span>
-                  <ExternalLink className="w-3.5 h-3.5 opacity-70" />
-                </a>
-              </div>
+            {/* Quiet direct links */}
+            <div className="pt-5 border-t border-white/10 flex flex-wrap items-center gap-x-6 gap-y-3 text-xs text-white/70">
+              <a
+                href={LINKEDIN_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 hover:text-[#6CE5E8] transition-colors"
+              >
+                <LinkedInIcon className="w-4 h-4" />
+                <span>LinkedIn</span>
+              </a>
+              <a
+                href={`mailto:${EMAIL}`}
+                className="inline-flex items-center gap-2 hover:text-[#6CE5E8] transition-colors"
+              >
+                <Mail className="w-4 h-4" />
+                <span>{EMAIL}</span>
+              </a>
+              <a
+                href={WHATSAPP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 hover:text-[#6CE5E8] transition-colors"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>WhatsApp</span>
+              </a>
             </div>
           </div>
         </div>

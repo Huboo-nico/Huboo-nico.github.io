@@ -1,5 +1,5 @@
 import React from 'react';
-import { Calendar, MessageCircle, Lock, Headphones, Clock, Sparkles } from 'lucide-react';
+import { Calendar, Check, MessageCircle } from 'lucide-react';
 import { Language } from '../types';
 import { translations } from '../data/translations';
 
@@ -7,74 +7,59 @@ interface CtaBannerProps {
   currentLang: Language;
 }
 
+const BOOKING_URL =
+  'https://outlook.office.com/bookwithme/user/d6afa597286e4db3953054334ee721af@huboo.com/meetingtype/hEyaWmOHkUytX520BxtFuQ2?anonymous&ep=mLinkFromTile';
+const WHATSAPP_URL =
+  'https://wa.me/34674355737?text=Hola%20Nicolas,%20quiero%20automatizar%20el%20fulfillment%20de%20mi%20tienda';
+
 export const CtaBanner: React.FC<CtaBannerProps> = ({ currentLang }) => {
   const t = translations[currentLang].cta;
 
-  const BOOKING_URL =
-    'https://outlook.office.com/bookwithme/user/d6afa597286e4db3953054334ee721af@huboo.com/meetingtype/hEyaWmOHkUytX520BxtFuQ2?anonymous&ep=mLinkFromTile';
-  const WHATSAPP_URL =
-    'https://wa.me/34674355737?text=Hola%20Nicolas,%20estoy%20interesado%20en%20los%20servicios%20de%20Huboo';
-
   return (
-    <section className="py-20 lg:py-28 bg-[#fdf8f9]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="relative rounded-3xl bg-neutral-100/90 border border-purple-100 p-8 sm:p-14 lg:p-20 text-center overflow-hidden shadow-sm">
-          {/* Ambient circles */}
-          <div className="absolute -top-32 -left-32 w-80 h-80 bg-[#6b4cbb]/10 rounded-full blur-[90px] pointer-events-none" />
-          <div className="absolute -bottom-32 -right-32 w-80 h-80 bg-[#8af3f7]/20 rounded-full blur-[90px] pointer-events-none" />
+    <section className="bg-[#0D0A1A] text-white py-20 lg:py-24 border-t border-white/10">
+      <div className="max-w-5xl mx-auto px-5 sm:px-6 lg:px-8">
+        <div className="rounded-3xl border border-white/12 bg-gradient-to-br from-[#191233] via-[#140F28] to-[#0E1A22] px-7 py-12 sm:px-12 sm:py-16 text-center space-y-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#6CE5E8]">
+            {t.kicker}
+          </p>
 
-          <div className="relative z-10 max-w-3xl mx-auto space-y-6">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white text-[#5332a1] text-xs font-bold shadow-sm">
-              <Sparkles className="w-3.5 h-3.5 text-[#6b4cbb]" />
-              <span>{t.badge}</span>
-            </div>
+          <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white leading-[1.08] text-balance max-w-3xl mx-auto">
+            {t.title}
+          </h2>
 
-            <h2 className="text-3xl sm:text-5xl font-black text-neutral-900 tracking-tight leading-tight text-balance">
-              {t.title}
-            </h2>
+          <p className="text-base sm:text-lg text-white/75 leading-relaxed max-w-2xl mx-auto">
+            {t.subtitle}
+          </p>
 
-            <p className="text-base sm:text-lg text-neutral-600 max-w-2xl mx-auto leading-relaxed">
-              {t.subtitle}
-            </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <a
+              href={BOOKING_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-xl bg-[#6B4CBB] hover:bg-[#7D5DD1] text-white text-sm font-semibold transition-colors whitespace-nowrap"
+            >
+              <Calendar className="w-4 h-4" />
+              <span>{t.bookCall}</span>
+            </a>
 
-            {/* Buttons */}
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-4">
-              <a
-                href={BOOKING_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-14 px-8 rounded-full bg-[#6b4cbb] text-white text-sm font-bold shadow-xl shadow-[#6b4cbb]/25 hover:bg-[#5332a1] hover:scale-105 transition-all"
-              >
-                <Calendar className="w-4 h-4" />
-                <span>{t.bookCall}</span>
-              </a>
+            <a
+              href={WHATSAPP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white/10 hover:bg-white/16 border border-white/18 text-white text-sm font-semibold transition-colors whitespace-nowrap"
+            >
+              <MessageCircle className="w-4 h-4 text-[#6CE5E8]" />
+              <span>{t.whatsapp}</span>
+            </a>
+          </div>
 
-              <a
-                href={WHATSAPP_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-14 px-7 rounded-full bg-white text-neutral-900 hover:text-[#25D366] text-sm font-bold shadow-md hover:scale-105 transition-all border border-neutral-200"
-              >
-                <MessageCircle className="w-4 h-4 text-[#25D366]" />
-                <span>{t.whatsapp}</span>
-              </a>
-            </div>
-
-            {/* Trust Seals */}
-            <div className="pt-8 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-neutral-500 text-xs font-semibold">
-              <span className="flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 text-[#00696c]" />
-                <span>{t.trust[0]}</span>
+          <div className="pt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-white/68">
+            {t.trust.map((item) => (
+              <span key={item} className="inline-flex items-center gap-1.5">
+                <Check className="w-3.5 h-3.5 text-[#6CE5E8]" />
+                <span>{item}</span>
               </span>
-              <span className="flex items-center gap-1.5">
-                <Headphones className="w-3.5 h-3.5 text-[#00696c]" />
-                <span>{t.trust[1]}</span>
-              </span>
-              <span className="flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-[#00696c]" />
-                <span>{t.trust[2]}</span>
-              </span>
-            </div>
+            ))}
           </div>
         </div>
       </div>

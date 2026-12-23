@@ -2,17 +2,13 @@
 <html lang="es">
 <head>
   <script>
-    /* Polyfill setter for fetch so Chrome extensions can monkey-patch window.fetch without throwing */
+    /* Allow browser extensions to patch window.fetch without throwing TypeError */
     (function() {
       try {
         let _fetch = window.fetch;
         Object.defineProperty(window, 'fetch', {
-          get() {
-            return _fetch;
-          },
-          set(newFetch) {
-            _fetch = newFetch;
-          },
+          get() { return _fetch; },
+          set(newFetch) { _fetch = newFetch; },
           configurable: true,
           enumerable: true,
         });
@@ -20,12 +16,8 @@
         try {
           let _pFetch = Window.prototype.fetch;
           Object.defineProperty(Window.prototype, 'fetch', {
-            get() {
-              return _pFetch;
-            },
-            set(newFetch) {
-              _pFetch = newFetch;
-            },
+            get() { return _pFetch; },
+            set(newFetch) { _pFetch = newFetch; },
             configurable: true,
             enumerable: true,
           });
@@ -36,15 +28,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title id="page-title">Huboo - Logística</title>
-  <meta name="description" content="Solución integral para la logística y fulfillment de tu e-commerce." />
+  <meta name="description" content="Solución integral para la logística y fulfillment de tu e-commerce con envíos globales y noticias en tiempo real." />
   <meta property="og:title" content="Huboo - Logística" />
-  <meta property="og:description" content="Solución integral para la logística y fulfillment de tu e-commerce." />
+  <meta property="og:description" content="Solución integral para la logística y fulfillment de tu e-commerce con envíos globales y noticias en tiempo real." />
   <link rel="icon" type="image/svg+xml" href="/logohuboo.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
 </head>
-<body class="bg-[#fdf8f9] text-[#1c1b1c] antialiased">
+<body class="bg-[#FAF9FC] text-[#14111F] antialiased">
   <div id="root"></div>
   <script type="module" src="/src/main.tsx"></script>
 </body>

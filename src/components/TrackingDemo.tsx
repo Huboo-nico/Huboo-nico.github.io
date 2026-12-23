@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, CheckCircle, Truck, PackageCheck, MapPin } from 'lucide-react';
+import { ArrowRight, CheckCircle2, MapPin, Package, Search, Truck } from 'lucide-react';
 import { Language } from '../types';
 import { translations } from '../data/translations';
 
@@ -7,181 +7,255 @@ interface TrackingDemoProps {
   currentLang: Language;
 }
 
+interface DemoShipment {
+  id: string;
+  city: string;
+  carrier: string;
+  activeStep: number;
+  etaKey: 'today' | 'tomorrow';
+  items: Record<Language, string>;
+}
+
+const DEMO_SHIPMENTS: DemoShipment[] = [
+  {
+    id: '#HB-MAD-8921',
+    city: 'Madrid, ES',
+    carrier: 'GLS Express 24h',
+    activeStep: 3,
+    etaKey: 'today',
+    items: {
+      es: '2 artículos · Empaque personalizado',
+      en: '2 items · Branded packaging',
+    },
+  },
+  {
+    id: '#HB-BCN-4410',
+    city: 'Barcelona, ES',
+    carrier: 'SEUR 24',
+    activeStep: 2,
+    etaKey: 'tomorrow',
+    items: {
+      es: '3 artículos · Caja corporativa kraft',
+      en: '3 items · Custom kraft mailer',
+    },
+  },
+  {
+    id: '#HB-PAR-7302',
+    city: 'Paris, FR',
+    carrier: 'DHL Parcel Connect',
+    activeStep: 1,
+    etaKey: 'tomorrow',
+    items: {
+      es: '1 artículo · Estuche protector',
+      en: '1 item · Protective gift box',
+    },
+  },
+];
+
 export const TrackingDemo: React.FC<TrackingDemoProps> = ({ currentLang }) => {
   const t = translations[currentLang].trackingDemo;
-  const [orderQuery, setOrderQuery] = useState('#HB-MAD-8921');
-  const [activeOrder, setActiveOrder] = useState({
-    code: '#HB-MAD-8921',
-    carrier: 'GLS Spain Express 24h',
-    recipient: 'Alejandro M. • Pozuelo de Alarcón (Madrid)',
-    items: '2x Camiseta Oversize Organic, 1x Gorra Algodón (Caja Branded Huboo)',
-    currentStep: 3, // 0 to 3
-    estimatedDelivery: 'Hoy antes de las 18:30h',
-  });
+  const [query, setQuery] = useState(DEMO_SHIPMENTS[0].id);
+  const [activeOrder, setActiveOrder] = useState<DemoShipment>(DEMO_SHIPMENTS[0]);
 
-  const sampleOrders = [
-    { code: '#HB-MAD-8921', carrier: 'GLS Express 24h', recipient: 'Madrid (Pozuelo)', step: 3 },
-    { code: '#HB-BCN-4402', carrier: 'SEUR Frío / 24h', recipient: 'Barcelona (Sarrià)', step: 2 },
-    { code: '#HB-VAL-1092', carrier: 'Correos Express', recipient: 'Valencia (Ruzafa)', step: 1 },
-  ];
-
-  const milestones = [
-    {
-      title: 'Pedido recibido en API',
-      time: '09:12h',
-      desc: 'Sincronizado al segundo desde Shopify Plus',
-      icon: Search,
-    },
-    {
-      title: 'Picking & Empaque completado',
-      time: '10:45h',
-      desc: 'Inspección de lote + precinto con logotipo y tarjeta regalo',
-      icon: PackageCheck,
-    },
-    {
-      title: 'Despacho desde Hub Madrid',
-      time: '12:30h',
-      desc: 'Entregado a transporte con código de seguimiento nacional',
-      icon: Truck,
-    },
-    {
-      title: 'En reparto hacia destino',
-      time: '15:10h',
-      desc: 'En furgoneta del transportista, entrega estimada hoy',
-      icon: MapPin,
-    },
-  ];
-
-  const handleSelectSample = (sample: typeof sampleOrders[0]) => {
-    setOrderQuery(sample.code);
-    setActiveOrder({
-      code: sample.code,
-      carrier: sample.carrier,
-      recipient: `${sample.recipient}`,
-      items: '2 artículos seleccionados (Empaque D2C Premium)',
-      currentStep: sample.step,
-      estimatedDelivery: 'Hoy antes de las 19:00h',
-    });
-  };
-
-  const handleSearch = (e: React.FormEvent) => {
+  const handleLookup = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!orderQuery.trim()) return;
-    setActiveOrder((prev) => ({
-      ...prev,
-      code: orderQuery.toUpperCase(),
-      currentStep: 2,
-    }));
+    const normalized = query.trim().toUpperCase();
+    if (!normalized) return;
+    const found = DEMO_SHIPMENTS.find(
+      (s) => s.id.toUpperCase() === normalized || s.id.replace('#', '').toUpperCase() === normalized
+    );
+    if (found) {
+      setActiveOrder(found);
+      setQuery(found.id);
+    } else {
+      setActiveOrder({
+        id: normalized.startsWith('#') ? normalized : `#${normalized}`,
+        city: currentLang === 'es' ? 'Valencia, ES' : 'Valencia, ES',
+        carrier: 'Correos Express',
+        activeStep: 2,
+        etaKey: 'tomorrow',
+        items: {
+          es: t.itemsLabel,
+          en: t.itemsLabel,
+        },
+      });
+    }
   };
+
+  const selectSample = (sample: DemoShipment) => {
+    setQuery(sample.id);
+    setActiveOrder(sample);
+  };
+
+  const etaText =
+    activeOrder.etaKey === 'today'
+      ? t.etaToday
+      : currentLang === 'es'
+        ? 'Mañana antes de las 14:00 h'
+        : 'Tomorrow before 14:00';
+
+  const stepIcons = [Package, CheckCircle2, Truck, MapPin];
 
   return (
-    <section id="tracking-demo" className="py-20 lg:py-28 bg-[#fdf8f9]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center max-w-3xl mx-auto mb-14 space-y-3">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100/80 text-[#5332a1] text-xs font-bold uppercase tracking-wider">
-            <Truck className="w-3.5 h-3.5" />
-            <span>{t.badge}</span>
-          </div>
-          <h2 className="text-3xl sm:text-5xl font-black text-neutral-900 tracking-tight text-balance">
+    <section
+      id="seguimiento"
+      className="bg-[#FAF9FC] text-[#14111F] py-20 lg:py-24 border-t border-[#E7E2F0]"
+    >
+      <div className="max-w-7xl mx-auto px-5 sm:px-6 lg:px-8">
+        <div className="max-w-2xl mb-12 space-y-3">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#5B35B5]">
+            {t.kicker}
+          </p>
+          <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#14111F] text-balance">
             {t.title}
           </h2>
-          <p className="text-neutral-600 text-base sm:text-lg">
+          <p className="text-base text-[#524C63] leading-relaxed">
             {t.subtitle}
           </p>
         </div>
 
-        {/* Simulator Container */}
-        <div className="max-w-4xl mx-auto bg-white rounded-3xl border border-purple-100 shadow-xl shadow-purple-900/5 p-6 sm:p-10">
-          {/* Search bar */}
-          <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-3 mb-6">
-            <div className="relative flex-1">
-              <Search className="w-5 h-5 text-neutral-400 absolute left-4 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={orderQuery}
-                onChange={(e) => setOrderQuery(e.target.value)}
-                placeholder={t.inputPlaceholder}
-                className="w-full pl-12 pr-4 py-3.5 rounded-2xl border border-neutral-200 focus:outline-none focus:border-[#6b4cbb] text-sm font-semibold"
-              />
-            </div>
-            <button
-              type="submit"
-              className="px-7 py-3.5 rounded-2xl bg-[#6b4cbb] hover:bg-[#5332a1] text-white font-bold text-sm shadow-md transition-all shrink-0"
-            >
-              {t.trackBtn}
-            </button>
-          </form>
-
-          {/* Quick select chips */}
-          <div className="flex flex-wrap items-center gap-2 mb-8 text-xs text-neutral-500">
-            <span className="font-semibold text-neutral-700">{t.quickSelect}</span>
-            {sampleOrders.map((sample) => (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Lookup panel */}
+          <div className="lg:col-span-5 bg-white border border-[#E7E2F0] rounded-2xl p-6 sm:p-7 space-y-6">
+            <form onSubmit={handleLookup} className="space-y-3">
+              <div className="relative">
+                <Search className="w-4 h-4 text-[#746D85] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={t.inputPlaceholder}
+                  aria-label={t.inputPlaceholder}
+                  className="w-full pl-10 pr-4 py-3 rounded-xl bg-[#FAF9FC] border border-[#DCD5E8] text-sm font-mono text-[#14111F] placeholder:text-[#8E87A0] focus:outline-none focus:border-[#5B35B5] transition-colors"
+                />
+              </div>
               <button
-                key={sample.code}
-                type="button"
-                onClick={() => handleSelectSample(sample)}
-                className="px-3 py-1 rounded-full bg-neutral-100 hover:bg-purple-100/60 text-neutral-800 font-mono font-bold transition-colors"
+                type="submit"
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#14111F] hover:bg-[#5B35B5] text-white text-sm font-semibold transition-colors"
               >
-                {sample.code}
+                <span>{t.trackBtn}</span>
+                <ArrowRight className="w-4 h-4" />
               </button>
-            ))}
-          </div>
+            </form>
 
-          {/* Active Order Summary Card */}
-          <div className="p-5 rounded-2xl bg-[#eee6f8]/60 border border-purple-200/50 mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-lg font-black text-neutral-900 font-mono">{activeOrder.code}</span>
-                <span className="px-2 py-0.5 rounded-full bg-[#00696c] text-white text-[11px] font-bold">
+            <div className="pt-4 border-t border-[#EFEBF5] space-y-2.5">
+              <p className="text-xs font-medium text-[#6B647D]">{t.quickSelect}</p>
+              <div className="flex flex-wrap gap-2">
+                {DEMO_SHIPMENTS.map((sample) => {
+                  const isActive = activeOrder.id === sample.id;
+                  return (
+                    <button
+                      key={sample.id}
+                      type="button"
+                      onClick={() => selectSample(sample)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-mono font-medium border transition-colors ${
+                        isActive
+                          ? 'bg-[#5B35B5] border-[#5B35B5] text-white'
+                          : 'bg-[#FAF9FC] border-[#DCD5E8] text-[#3E384E] hover:border-[#5B35B5] hover:text-[#5B35B5]'
+                      }`}
+                    >
+                      {sample.id}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-[#EFEBF5] grid grid-cols-2 gap-4">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-[#746D85]">
+                  {t.recipientLabel}
+                </p>
+                <p className="mt-1 text-sm font-semibold text-[#14111F]">{activeOrder.city}</p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-[#746D85]">
+                  {t.etaLabel}
+                </p>
+                <p className="mt-1 text-sm font-semibold text-[#0A7377]">{etaText}</p>
+              </div>
+              <div className="col-span-2 flex items-center justify-between pt-3 border-t border-[#EFEBF5] text-xs text-[#524C63]">
+                <span>{activeOrder.items[currentLang]}</span>
+                <span className="font-mono font-semibold text-[#14111F]">
                   {activeOrder.carrier}
                 </span>
               </div>
-              <p className="text-xs text-neutral-600 mt-1">Destinatario: {activeOrder.recipient}</p>
-              <p className="text-[11px] text-neutral-400 mt-0.5">{activeOrder.items}</p>
-            </div>
-
-            <div className="text-left sm:text-right">
-              <span className="text-xs text-neutral-500 block">Estado estimado:</span>
-              <span className="text-sm font-bold text-[#00696c]">{activeOrder.estimatedDelivery}</span>
             </div>
           </div>
 
-          {/* Timeline Milestones */}
-          <div className="relative pl-6 sm:pl-8 space-y-8 before:absolute before:left-2.5 sm:before:left-3.5 before:top-3 before:bottom-3 before:w-0.5 before:bg-neutral-200">
-            {milestones.map((m, index) => {
-              const Icon = m.icon;
-              const isPast = index <= activeOrder.currentStep;
-              const isCurrent = index === activeOrder.currentStep;
+          {/* Hairline vertical milestone timeline */}
+          <div className="lg:col-span-7 bg-[#0D0A1A] text-white rounded-2xl border border-white/10 p-6 sm:p-8">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-6 mb-6 border-b border-white/10">
+              <div>
+                <p className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#6CE5E8]">
+                  {activeOrder.carrier}
+                </p>
+                <h3 className="mt-1 font-mono text-2xl font-semibold text-white tabular">
+                  {activeOrder.id}
+                </h3>
+              </div>
+              <span className="text-xs font-mono text-white/70 tabular">
+                {activeOrder.activeStep + 1} / {t.milestones.length}
+              </span>
+            </div>
 
-              return (
-                <div key={m.title} className="relative flex items-start gap-4">
-                  {/* Pin Dot */}
-                  <div
-                    className={`absolute -left-6 sm:-left-8 w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center transition-colors ${
-                      isPast
-                        ? 'bg-[#6b4cbb] text-white shadow-sm ring-4 ring-purple-100'
-                        : 'bg-neutral-200 text-neutral-400 ring-4 ring-white'
-                    }`}
-                  >
-                    {isPast ? <CheckCircle className="w-3.5 h-3.5" /> : <Icon className="w-3 h-3" />}
-                  </div>
+            <ol className="space-y-0">
+              {t.milestones.map((step, index) => {
+                const Icon = stepIcons[index] ?? CheckCircle2;
+                const isDone = index <= activeOrder.activeStep;
+                const isCurrent = index === activeOrder.activeStep;
+                const isLast = index === t.milestones.length - 1;
 
-                  <div className="flex-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4
-                        className={`text-sm font-bold ${
-                          isCurrent ? 'text-[#5332a1] font-black' : isPast ? 'text-neutral-900' : 'text-neutral-400'
+                return (
+                  <li key={step.title} className="relative flex gap-5 pb-7 last:pb-0">
+                    {!isLast && (
+                      <span
+                        aria-hidden="true"
+                        className={`absolute left-[17px] top-10 bottom-0 w-px ${
+                          index < activeOrder.activeStep ? 'bg-[#6CE5E8]/60' : 'bg-white/12'
+                        }`}
+                      />
+                    )}
+                    <div
+                      className={`relative z-10 w-9 h-9 rounded-full shrink-0 flex items-center justify-center border transition-colors ${
+                        isCurrent
+                          ? 'bg-[#6B4CBB] border-[#B7A1FF] text-white'
+                          : isDone
+                            ? 'bg-[#6CE5E8]/15 border-[#6CE5E8]/50 text-[#6CE5E8]'
+                            : 'bg-white/5 border-white/15 text-white/35'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <div className="flex-1 min-w-0 pt-1">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h4
+                          className={`text-sm sm:text-base font-semibold ${
+                            isDone ? 'text-white' : 'text-white/45'
+                          }`}
+                        >
+                          {step.title}
+                        </h4>
+                        <span
+                          className={`font-mono text-xs tabular ${
+                            isCurrent ? 'text-[#6CE5E8]' : isDone ? 'text-white/65' : 'text-white/35'
+                          }`}
+                        >
+                          {step.time} CET
+                        </span>
+                      </div>
+                      <p
+                        className={`mt-1 text-sm leading-relaxed ${
+                          isDone ? 'text-white/70' : 'text-white/35'
                         }`}
                       >
-                        {m.title}
-                      </h4>
-                      <span className="text-xs font-mono text-neutral-400">{m.time}</span>
+                        {step.desc}
+                      </p>
                     </div>
-                    <p className="text-xs text-neutral-500 mt-0.5 leading-relaxed">{m.desc}</p>
-                  </div>
-                </div>
-              );
-            })}
+                  </li>
+                );
+              })}
+            </ol>
           </div>
         </div>
       </div>
