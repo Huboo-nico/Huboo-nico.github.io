@@ -87,9 +87,29 @@ export const LogisticsNews: React.FC<LogisticsNewsProps> = ({ currentLang }) => 
           }),
         });
 
-        const payload = await res.json();
+        const rawText = await res.text();
+        let payload: Partial<LogisticsNewsResponse> & { error?: string } | null = null;
+        if (rawText) {
+          try {
+            payload = JSON.parse(rawText) as Partial<LogisticsNewsResponse> & { error?: string };
+          } catch {
+            payload = null;
+          }
+        }
         if (!res.ok) {
-          throw new Error(payload?.error || `Request failed (${res.status})`);
+          throw new Error(
+            payload?.error ||
+              (currentLang === 'es'
+                ? `No se pudo conectar con el servicio de noticias (HTTP ${res.status}).`
+                : `Unable to reach the news service (HTTP ${res.status}).`)
+          );
+        }
+        if (!payload || !Array.isArray(payload.articles)) {
+          throw new Error(
+            currentLang === 'es'
+              ? 'La respuesta del servidor no tuvo el formato esperado. Intenta de nuevo.'
+              : 'The server returned an unexpected response format. Please retry.'
+          );
         }
 
         setData(payload as LogisticsNewsResponse);
@@ -320,7 +340,10 @@ export const LogisticsNews: React.FC<LogisticsNewsProps> = ({ currentLang }) => 
                 </div>
                 <div className="flex items-center gap-2 text-xs text-white/60 font-mono tabular shrink-0">
                   <Newspaper className="w-4 h-4 text-[#6CE5E8]" />
-                  <span>{data.articles.length} stories · {data.sources.length} sources</span>
+                  <span>
+                    {data.articles.length} {currentLang === 'es' ? 'noticias' : 'stories'} · {data.sources.length}{' '}
+                    {currentLang === 'es' ? 'fuentes' : 'sources'}
+                  </span>
                 </div>
               </div>
             )}
