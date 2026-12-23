@@ -19,6 +19,7 @@ export default function handler(req: VercelRequestLike, res: VercelResponseLike)
     ok: true,
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
     openrouterConfigured: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
+    gnewsConfigured: Boolean(process.env.GNEWS_API_KEY?.trim()),
     openrouterModel: 'openrouter/free',
     runtime: 'vercel',
   });

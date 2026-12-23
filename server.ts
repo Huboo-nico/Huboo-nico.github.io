@@ -51,21 +51,24 @@ interface CacheEntry {
   sources: GroundedSource[];
   briefing: string;
   queryUsed: string;
-  provider: 'gemini' | 'openrouter' | 'rss';
+  provider: 'gemini' | 'openrouter' | 'gnews' | 'rss';
   fallbackUsed: boolean;
 }
 
-interface RssHeadline {
+interface FeedHeadline {
   title: string;
+  description: string;
   link: string;
   pubDate: string;
   sourceName: string;
+  origin: 'gnews' | 'rss';
 }
 
 const NEWS_CACHE = new Map<string, CacheEntry>();
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const OPENROUTER_FREE_MODEL = 'openrouter/free';
 let geminiCooldownUntil = 0;
+let gnewsCooldownUntil = 0;
 
 const TOPIC_PROMPTS: Record<string, { es: string; en: string }> = {
   all: {
@@ -121,6 +124,15 @@ const RSS_QUERIES: Record<string, { es: string; en: string }> = {
   },
 };
 
+const GNEWS_QUERIES: Record<string, { es: string; en: string }> = {
+  all: { es: 'logística ecommerce', en: 'ecommerce logistics' },
+  ecommerce: { es: 'logística Shopify Amazon', en: 'Shopify Amazon fulfillment' },
+  'supply-chain': { es: 'cadena de suministro transporte', en: 'global supply chain freight' },
+  automation: { es: 'automatización almacén robótica', en: 'warehouse robotics automation' },
+  'last-mile': { es: 'última milla paquetería', en: 'last mile parcel delivery' },
+  sustainability: { es: 'logística sostenible envíos', en: 'sustainable logistics shipping' },
+};
+
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
@@ -133,6 +145,16 @@ function getGeminiClient(): GoogleGenAI | null {
 function validateSafeQuery(input: unknown): string {
   if (typeof input !== 'string') return '';
   return input.trim().slice(0, 140).replace(/[\u0000-\u001F\u007F]/g, '');
+}
+
+function headlineFingerprint(title: string): string {
+  return title
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .slice(0, 36);
 }
 
 function decodeXmlEntities(text: string): string {
@@ -163,11 +185,83 @@ function formatShortPubDate(raw: string, lang: 'es' | 'en'): string {
   });
 }
 
+async function fetchGNewsHeadlines(
+  topic: string,
+  customQuery: string,
+  lang: 'es' | 'en'
+): Promise<FeedHeadline[]> {
+  const apiKey = process.env.GNEWS_API_KEY?.trim();
+  if (!apiKey || Date.now() < gnewsCooldownUntil) {
+    return [];
+  }
+
+  const rawQuery = customQuery
+    ? customQuery.replace(/["'()]/g, ' ').trim().slice(0, 80)
+    : GNEWS_QUERIES[topic][lang];
+
+  const params = new URLSearchParams({
+    q: rawQuery,
+    lang,
+    max: '8',
+    sortby: 'publishedAt',
+    apikey: apiKey,
+  });
+
+  const res = await fetch(`https://gnews.io/api/v4/search?${params.toString()}`, {
+    signal: AbortSignal.timeout(6500),
+  });
+
+  if (res.status === 429 || res.status === 403) {
+    gnewsCooldownUntil = Date.now() + 5 * 60 * 1000;
+    console.warn(`[logistics-news] GNews rate/auth status (${res.status}); pausing GNews for 5 min.`);
+    return [];
+  }
+  if (!res.ok) {
+    throw new Error(`GNews request failed (${res.status})`);
+  }
+
+  const data = (await res.json()) as {
+    articles?: Array<{
+      title?: string;
+      description?: string;
+      url?: string;
+      publishedAt?: string;
+      source?: { name?: string };
+    }>;
+  };
+
+  const items: FeedHeadline[] = [];
+  const seen = new Set<string>();
+
+  for (const art of data.articles ?? []) {
+    const title = art.title?.trim() ?? '';
+    const link = art.url?.trim() ?? '';
+    if (!title || !link || !link.startsWith('http')) continue;
+
+    const fp = headlineFingerprint(title);
+    if (seen.has(fp)) continue;
+    seen.add(fp);
+
+    items.push({
+      title,
+      description: art.description?.trim() ?? '',
+      link,
+      pubDate: art.publishedAt ?? 'Recent',
+      sourceName: art.source?.name?.trim() || 'GNews',
+      origin: 'gnews',
+    });
+
+    if (items.length >= 6) break;
+  }
+
+  return items;
+}
+
 async function fetchRealRssHeadlines(
   topic: string,
   customQuery: string,
   lang: 'es' | 'en'
-): Promise<RssHeadline[]> {
+): Promise<FeedHeadline[]> {
   const q = customQuery
     ? `${customQuery} ${lang === 'es' ? 'logística OR ecommerce' : 'logistics OR ecommerce'}`
     : RSS_QUERIES[topic][lang];
@@ -184,7 +278,7 @@ async function fetchRealRssHeadlines(
 
   const xml = await res.text();
   const itemMatches = xml.match(/<item>[\s\S]*?<\/item>/gi) ?? [];
-  const items: RssHeadline[] = [];
+  const items: FeedHeadline[] = [];
   const seenTitles = new Set<string>();
 
   for (const itemXml of itemMatches) {
@@ -203,36 +297,33 @@ async function fetchRealRssHeadlines(
       if (!sourceName) sourceName = rawTitle.slice(dashIndex + 3).trim();
     }
 
-    const fingerprint = cleanTitle
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]+/g, ' ')
-      .trim()
-      .slice(0, 36);
-    if (seenTitles.has(fingerprint)) continue;
-    seenTitles.add(fingerprint);
+    const fp = headlineFingerprint(cleanTitle);
+    if (seenTitles.has(fp)) continue;
+    seenTitles.add(fp);
 
     items.push({
       title: cleanTitle,
+      description: '',
       link,
       pubDate: pubDate || 'Recent',
       sourceName: sourceName || 'News Source',
+      origin: 'rss',
     });
 
-    if (items.length >= 10) break;
+    if (items.length >= 8) break;
   }
 
   return items;
 }
 
-function buildDirectRssEntry(
-  rssItems: RssHeadline[],
+function buildDirectFeedEntry(
+  items: FeedHeadline[],
   topic: string,
   customQuery: string,
-  lang: 'es' | 'en'
+  lang: 'es' | 'en',
+  origin: 'gnews' | 'rss'
 ): CacheEntry {
-  const selected = rssItems.slice(0, 6);
+  const selected = items.slice(0, 6);
   const allowedCategories = new Set(['ecommerce', 'supply-chain', 'sustainability', 'automation', 'last-mile']);
   const category = (allowedCategories.has(topic) ? topic : 'ecommerce') as NewsArticleItem['category'];
 
@@ -242,12 +333,13 @@ function buildDirectRssEntry(
   }));
 
   const articles: NewsArticleItem[] = selected.map((item, idx) => ({
-    id: `rss-${Date.now()}-${idx}`,
+    id: `${origin}-${Date.now()}-${idx}`,
     headline: item.title,
     summary:
-      lang === 'es'
+      item.description ||
+      (lang === 'es'
         ? `Publicación verificada de ${item.sourceName}. Abre la fuente original para consultar la cobertura completa.`
-        : `Verified publication from ${item.sourceName}. Open the original source article for full coverage.`,
+        : `Verified publication from ${item.sourceName}. Open the original source article for full coverage.`),
     ecommerceImpact: '',
     category,
     sourceName: item.sourceName,
@@ -256,16 +348,22 @@ function buildDirectRssEntry(
     region: lang === 'es' ? 'España / Europa' : 'Europe / Global',
   }));
 
+  const briefing =
+    origin === 'gnews'
+      ? lang === 'es'
+        ? 'Artículos recientes verificados obtenidos en vivo vía GNews.io.'
+        : 'Recent verified logistics stories retrieved live via GNews.io.'
+      : lang === 'es'
+        ? 'Titulares en vivo obtenidos directamente del feed RSS de noticias mientras los proveedores IA recuperan disponibilidad.'
+        : 'Live verified headlines loaded directly from the news RSS feed while AI providers recover availability.';
+
   return {
     timestamp: Date.now(),
     articles,
     sources,
-    briefing:
-      lang === 'es'
-        ? 'Titulares en vivo obtenidos directamente del feed RSS de noticias mientras los servicios de síntesis IA recuperan disponibilidad.'
-        : 'Live verified headlines loaded directly from the news RSS feed while AI synthesis providers recover availability.',
+    briefing,
     queryUsed: customQuery || topic,
-    provider: 'rss',
+    provider: origin,
     fallbackUsed: true,
   };
 }
@@ -308,7 +406,6 @@ function parseNewsPayload(
   fallbackCategory: string,
   sources: GroundedSource[]
 ): { briefing: string; articles: NewsArticleItem[] } {
-  // Strip <think>...</think> reasoning blocks emitted by some OpenRouter :free reasoning models
   const stripped = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
   const cleaned = stripped
     .replace(/^```(?:json)?\s*/i, '')
@@ -370,7 +467,6 @@ function parseNewsPayload(
       const rawUrl =
         typeof rec.sourceUrl === 'string' && rec.sourceUrl.startsWith('http') ? rec.sourceUrl : undefined;
 
-      // Always prefer verified grounded source URLs over model-invented URLs
       const matchedSource = rawUrl
         ? sources.find((s) => s.url === rawUrl) ?? sources[idx]
         : sources.find(
@@ -413,14 +509,14 @@ async function fetchViaOpenRouter(params: {
   topic: string;
   customQuery: string;
   lang: 'es' | 'en';
-  rssItems: RssHeadline[];
+  feedItems: FeedHeadline[];
 }): Promise<CacheEntry> {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) {
     throw new Error('OPENROUTER_API_KEY is not configured');
   }
 
-  const selectedItems = params.rssItems.slice(0, 6);
+  const selectedItems = params.feedItems.slice(0, 6);
   const sources: GroundedSource[] = selectedItems.map((item) => ({
     url: item.link,
     title: `${item.sourceName} — ${item.title.slice(0, 60)}`,
@@ -428,29 +524,29 @@ async function fetchViaOpenRouter(params: {
 
   const languageLabel = params.lang === 'es' ? 'Spanish (español)' : 'English';
   const digestText = selectedItems
-    .map(
-      (item, idx) =>
-        `${idx + 1}. Title: ${item.title}\n   Source: ${item.sourceName}\n   Date: ${item.pubDate}\n   URL: ${item.link}`
-    )
+    .map((item, idx) => {
+      const descLine = item.description ? `\n   Snippet: ${item.description.slice(0, 260)}` : '';
+      return `${idx + 1}. Title: ${item.title}${descLine}\n   Source: ${item.sourceName}\n   Date: ${item.pubDate}\n   URL: ${item.link}`;
+    })
     .join('\n\n');
 
-  const prompt = `Below are ${selectedItems.length} REAL, recently published news headlines retrieved from Google News RSS about e-commerce logistics and supply chains.
+  const prompt = `Below are ${selectedItems.length} REAL, recently published news items about e-commerce logistics and supply chains.
 
 ${digestText}
 
 Write ALL output strictly in ${languageLabel}.
 Synthesize these exact stories into ONLY a valid JSON object (no markdown fences, no commentary outside JSON):
 {
-  "briefing": "A concise 2-sentence executive summary synthesizing the main trend across these headlines for e-commerce brands.",
+  "briefing": "A concise 2-sentence executive summary synthesizing the main trend across these stories for e-commerce brands.",
   "articles": [
     {
-      "headline": "Sharp faithful headline based strictly on the corresponding RSS item (max 110 chars)",
-      "summary": "Clear 2-sentence factual summary grounded strictly on the headline and context without inventing facts or numbers.",
+      "headline": "Sharp faithful headline based strictly on the corresponding item (max 110 chars)",
+      "summary": "Clear 2-sentence factual summary grounded strictly on the item without inventing facts or numbers.",
       "ecommerceImpact": "1 practical sentence explaining why an e-commerce brand or fulfillment manager should care.",
       "category": "ecommerce | supply-chain | sustainability | automation | last-mile",
-      "sourceName": "Exact publisher name from the RSS item",
-      "sourceUrl": "Exact URL copied verbatim from the RSS item",
-      "publishedTimeframe": "Short date label derived from the RSS pubDate",
+      "sourceName": "Exact publisher name from the item",
+      "sourceUrl": "Exact URL copied verbatim from the item",
+      "publishedTimeframe": "Short date label derived from the Date",
       "region": "e.g. Spain, Europe, Global, US, Asia"
     }
   ]
@@ -476,7 +572,8 @@ Strict rules:
       messages: [
         {
           role: 'system',
-          content: 'You are a concise logistics industry analyst. Always respond with strict valid JSON only, with no thinking tags or markdown fences.',
+          content:
+            'You are a concise logistics industry analyst. Always respond with strict valid JSON only, with no thinking tags or markdown fences.',
         },
         { role: 'user', content: prompt },
       ],
@@ -606,6 +703,7 @@ async function startServer() {
       ok: true,
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
       openrouterConfigured: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
+      gnewsConfigured: Boolean(process.env.GNEWS_API_KEY?.trim()),
       openrouterModel: OPENROUTER_FREE_MODEL,
       runtime: 'node',
     });
@@ -620,6 +718,7 @@ async function startServer() {
 
     const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
     const hasOpenRouter = Boolean(process.env.OPENROUTER_API_KEY?.trim());
+    const hasGNews = Boolean(process.env.GNEWS_API_KEY?.trim());
 
     const cacheKey = `${lang}:${topic}:${customQuery.toLowerCase()}`;
     if (!force) {
@@ -631,7 +730,7 @@ async function startServer() {
 
     let primaryError: unknown = null;
 
-    // Tier 1: Gemini + Google Search Grounding (skip temporarily if recently 429-limited)
+    // Tier 1: Gemini + Google Search Grounding (with 5-min 429 cooldown)
     if (hasGemini && Date.now() >= geminiCooldownUntil) {
       try {
         const entry = await fetchViaGemini({ topic, customQuery, lang });
@@ -646,18 +745,28 @@ async function startServer() {
       }
     }
 
-    // Fetch real live RSS headlines once for Tier 2 (OpenRouter synthesis) and Tier 3 (direct verified RSS)
-    let rssItems: RssHeadline[] = [];
-    try {
-      rssItems = await fetchRealRssHeadlines(topic, customQuery, lang);
-    } catch (err) {
-      console.error('[logistics-news] RSS fetch failed:', err instanceof Error ? err.message : err);
+    // Fetch live verified news: prefer GNews.io (rich descriptions), fallback to Google News RSS
+    let feedItems: FeedHeadline[] = [];
+    if (hasGNews) {
+      try {
+        feedItems = await fetchGNewsHeadlines(topic, customQuery, lang);
+      } catch (err) {
+        console.warn('[logistics-news] GNews fetch failed, trying RSS:', err instanceof Error ? err.message : err);
+      }
     }
 
-    // Tier 2: OpenRouter :free synthesis over verified RSS headlines
-    if (hasOpenRouter && rssItems.length > 0) {
+    if (feedItems.length === 0) {
       try {
-        const entry = await fetchViaOpenRouter({ topic, customQuery, lang, rssItems });
+        feedItems = await fetchRealRssHeadlines(topic, customQuery, lang);
+      } catch (err) {
+        console.error('[logistics-news] RSS fetch failed:', err instanceof Error ? err.message : err);
+      }
+    }
+
+    // Tier 2: OpenRouter ('openrouter/free') synthesis over GNews / RSS items
+    if (hasOpenRouter && feedItems.length > 0) {
+      try {
+        const entry = await fetchViaOpenRouter({ topic, customQuery, lang, feedItems });
         NEWS_CACHE.set(cacheKey, entry);
         return res.json({ ...entry, cached: false });
       } catch (err) {
@@ -665,16 +774,17 @@ async function startServer() {
       }
     }
 
-    // Tier 3: Direct verified Google News RSS headlines (real titles, dates, links — never fabricated)
-    if (rssItems.length > 0) {
-      const entry = buildDirectRssEntry(rssItems, topic, customQuery, lang);
+    // Tier 3 (GNews direct) & Tier 4 (Google News RSS direct)
+    if (feedItems.length > 0) {
+      const origin = feedItems[0].origin;
+      const entry = buildDirectFeedEntry(feedItems, topic, customQuery, lang, origin);
       NEWS_CACHE.set(cacheKey, entry);
       return res.json({ ...entry, cached: false });
     }
 
     res.setHeader('Cache-Control', 'no-store');
     const status = classifyErrorStatus(primaryError);
-    return res.status(hasGemini || hasOpenRouter ? status : 503).json({
+    return res.status(hasGemini || hasOpenRouter || hasGNews ? status : 503).json({
       error:
         lang === 'es'
           ? 'No se pudieron obtener noticias en tiempo real en este momento. Intenta refrescar.'
