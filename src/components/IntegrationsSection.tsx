@@ -40,6 +40,7 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   const [isSimulating, setIsSimulating] = useState(false);
   const [copiedKey, setCopiedKey] = useState<'payload' | 'endpoint' | null>(null);
   const timersRef = useRef<number[]>([]);
+  const copyTimerRef = useRef<number | undefined>(undefined);
 
   const filtered = useMemo(
     () => (filter === 'all' ? INTEGRATIONS : INTEGRATIONS.filter((i) => i.category === filter)),
@@ -59,7 +60,10 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   };
 
   useEffect(() => {
-    return () => clearTimers();
+    return () => {
+      clearTimers();
+      window.clearTimeout(copyTimerRef.current);
+    };
   }, []);
 
   const runSimulation = (targetId?: string) => {
@@ -192,7 +196,8 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   const handleCopy = (text: string, target: 'payload' | 'endpoint') => {
     navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedKey(target);
-    window.setTimeout(() => {
+    window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
       setCopiedKey((prev) => (prev === target ? null : prev));
     }, 1600);
   };

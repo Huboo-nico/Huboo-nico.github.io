@@ -213,7 +213,7 @@ async function fetchGNewsHeadlines(
 
   if (res.status === 429 || res.status === 403) {
     gnewsCooldownUntil = Date.now() + 5 * 60 * 1000;
-    console.warn(`[logistics-news] GNews rate/auth status (${res.status}); pausing GNews for 5 min.`);
+    console.info(`[logistics-news] GNews rate/auth status (${res.status}); pausing GNews for 5 min.`);
     return [];
   }
   if (!res.ok) {
@@ -658,12 +658,15 @@ Important rules:
   // Prevent unhandled rejection if timeout wins the race
   geminiPromise.catch(() => {});
 
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
   const interaction = await Promise.race([
     geminiPromise,
-    new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('GEMINI_TIMEOUT')), 6500)
-    ),
-  ]);
+    new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => reject(new Error('GEMINI_TIMEOUT')), 6500);
+    }),
+  ]).finally(() => {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
+  });
 
   const rawText = interaction.output_text ?? '';
   if (!rawText.trim()) {

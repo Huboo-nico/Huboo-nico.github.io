@@ -15,7 +15,8 @@ export const LiveHubPreview: React.FC<LiveHubPreviewProps> = ({ currentLang }) =
   const [flash, setFlash] = useState(false);
 
   useEffect(() => {
-    const interval = setInterval(() => {
+    let flashTimeout: number | undefined;
+    const interval = window.setInterval(() => {
       setOrdersToday((prev) => prev + 1);
       setFlash(true);
 
@@ -35,10 +36,14 @@ export const LiveHubPreview: React.FC<LiveHubPreviewProps> = ({ currentLang }) =
       };
 
       setActivities((prev) => [next, ...prev.slice(0, 3)]);
-      setTimeout(() => setFlash(false), 600);
+      window.clearTimeout(flashTimeout);
+      flashTimeout = window.setTimeout(() => setFlash(false), 600);
     }, 9500);
 
-    return () => clearInterval(interval);
+    return () => {
+      window.clearInterval(interval);
+      window.clearTimeout(flashTimeout);
+    };
   }, []);
 
   return (

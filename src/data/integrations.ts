@@ -1,4 +1,4 @@
-import { Integration, LiveActivity, CaseStudy } from '../types';
+import { Integration, LiveActivity } from '../types';
 
 export const INTEGRATIONS: Integration[] = [
   {
@@ -153,65 +153,5 @@ export const INITIAL_LIVE_ACTIVITIES: LiveActivity[] = [
     statusKey: 'packed',
     carrier: 'Paack Next-Day',
     minutesAgo: 8,
-  },
-];
-
-export const CASE_STUDIES: CaseStudy[] = [
-  {
-    brand: 'Nórdic Essentials',
-    category: {
-      es: 'Cosmética y cuidado personal',
-      en: 'Skincare & personal care',
-    },
-    metric: '4.8×',
-    metricLabel: {
-      es: 'Crecimiento de ventas en 6 meses',
-      en: 'Sales growth within 6 months',
-    },
-    quote: {
-      es: 'Pasamos de empaquetar cajas hasta las dos de la madrugada a delegar todo en el Hub de Huboo. Hoy despachamos más de 3.500 pedidos mensuales sin fallos de inventario.',
-      en: 'We went from packing boxes at 2 a.m. to delegating our entire fulfillment flow to Huboo. We now ship 3,500+ monthly orders with accurate real-time inventory.',
-    },
-    author: 'Elena Vázquez',
-    role: { es: 'Co-fundadora y COO', en: 'Co-founder & COO' },
-    growth: { es: '+380% volumen', en: '+380% volume' },
-  },
-  {
-    brand: 'Urban Apparel Club',
-    category: {
-      es: 'Moda y accesorios D2C',
-      en: 'D2C apparel & accessories',
-    },
-    metric: '0.01%',
-    metricLabel: {
-      es: 'Tasa de incidencias de picking',
-      en: 'Picking discrepancy rate',
-    },
-    quote: {
-      es: 'La personalización del unboxing era innegociable: tarjetas firmadas y pegatinas propias. El equipo asignado de Huboo lo ejecutó con precisión desde el primer día.',
-      en: 'Custom unboxing was non-negotiable for us: signed thank-you cards and branded seals. Our dedicated Huboo team executed it consistently from day one.',
-    },
-    author: 'Marc Serra',
-    role: { es: 'Director de Operaciones', en: 'Head of Operations' },
-    growth: { es: '18 h/sem ahorradas', en: '18 hrs/wk saved' },
-  },
-  {
-    brand: 'FitSupps Nutrition',
-    category: {
-      es: 'Nutrición deportiva',
-      en: 'Sports nutrition',
-    },
-    metric: '24 h',
-    metricLabel: {
-      es: 'Plazo medio en Península',
-      en: 'Avg. Iberian delivery window',
-    },
-    quote: {
-      es: 'Redujimos nuestros costes de envío un 26% gracias a las tarifas consolidadas de Huboo con SEUR y GLS. Nuestros clientes reciben antes y las reseñas crecieron.',
-      en: 'We cut parcel shipping spend by 26% through Huboo’s consolidated SEUR and GLS carrier rates. Faster deliveries lifted post-purchase ratings immediately.',
-    },
-    author: 'Carlos Medina',
-    role: { es: 'Fundador', en: 'Founder' },
-    growth: { es: '-26% coste envío', en: '-26% parcel cost' },
   },
 ];

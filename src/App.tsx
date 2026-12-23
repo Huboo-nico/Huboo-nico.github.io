@@ -9,7 +9,6 @@ import { Calculator } from './components/Calculator';
 import { TrackingDemo } from './components/TrackingDemo';
 import { LogisticsNews } from './components/LogisticsNews';
 import { PartnerProfile } from './components/PartnerProfile';
-import { CaseStudies } from './components/CaseStudies';
 import { CtaBanner } from './components/CtaBanner';
 import { Footer } from './components/Footer';
 import { WhatsAppWidget } from './components/WhatsAppWidget';
@@ -62,7 +61,6 @@ export function App() {
         <TrackingDemo currentLang={currentLang} />
         <LogisticsNews currentLang={currentLang} />
         <PartnerProfile currentLang={currentLang} />
-        <CaseStudies currentLang={currentLang} />
         <CtaBanner currentLang={currentLang} />
       </main>
 

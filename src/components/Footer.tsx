@@ -132,7 +132,7 @@ export const Footer: React.FC<FooterProps> = ({ currentLang }) => {
               </li>
               <li>
                 <a
-                  href="https://huboo.com/es/logistica-ecommerce/casos-de-exito/"
+                  href="https://huboo.com/es/"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="hover:text-[#6CE5E8] transition-colors"

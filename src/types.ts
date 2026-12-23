@@ -20,17 +20,6 @@ export interface LiveActivity {
   minutesAgo: number;
 }
 
-export interface CaseStudy {
-  brand: string;
-  category: Record<Language, string>;
-  metric: string;
-  metricLabel: Record<Language, string>;
-  quote: Record<Language, string>;
-  author: string;
-  role: Record<Language, string>;
-  growth: Record<Language, string>;
-}
-
 export interface QuoteInitialData {
   orders?: number;
   storage?: string;

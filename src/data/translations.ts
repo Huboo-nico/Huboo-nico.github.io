@@ -90,7 +90,7 @@ export const translations = {
             'Trazabilidad de lotes, series y caducidades',
             'Canal directo con responsables de tu almacén',
           ],
-          image: '/src/assets/images/huboo_editorial_packaging_1798025602192.jpg',
+          image: '',
           caption: 'Preparación de marca · Unboxing a medida',
         },
         {
@@ -202,11 +202,6 @@ export const translations = {
         'Visita presencial guiada a nuestros Hubs en Madrid y Barcelona',
         'Acompañamiento directo en onboarding e integraciones',
       ],
-    },
-    cases: {
-      kicker: 'Casos documentados',
-      title: 'Marcas e-commerce que crecen con Huboo',
-      subtitle: 'Operativas reales que redujeron incidencias y ganaron capacidad de despacho.',
     },
     cta: {
       kicker: 'Siguiente paso',
@@ -350,7 +345,7 @@ export const translations = {
             'Lot, serial, and expiration date traceability',
             'Direct line to your dedicated hub team',
           ],
-          image: '/src/assets/images/huboo_editorial_packaging_1798025602192.jpg',
+          image: '',
           caption: 'Branded prep · Bespoke unboxing',
         },
         {
@@ -462,11 +457,6 @@ export const translations = {
         'Guided warehouse tours in Madrid and Barcelona',
         'Hands-on onboarding and integration support',
       ],
-    },
-    cases: {
-      kicker: 'Customer proof',
-      title: 'E-commerce brands scaling with Huboo',
-      subtitle: 'Real operations that reduced errors and unlocked daily dispatch capacity.',
     },
     cta: {
       kicker: 'Next step',

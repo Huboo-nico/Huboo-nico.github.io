@@ -16,9 +16,9 @@ export const CtaBanner: React.FC<CtaBannerProps> = ({ currentLang }) => {
   const t = translations[currentLang].cta;
 
   return (
-    <section className="bg-[#0D0A1A] text-white py-20 lg:py-24 border-t border-white/10">
+    <section className="bg-[#F4F1F8] text-[#14111F] py-20 lg:py-24 border-t border-[#E7E2F0]">
       <div className="max-w-5xl mx-auto px-5 sm:px-6 lg:px-8">
-        <div className="rounded-3xl border border-white/12 bg-gradient-to-br from-[#191233] via-[#140F28] to-[#0E1A22] px-7 py-12 sm:px-12 sm:py-16 text-center space-y-6">
+        <div className="rounded-3xl border border-white/12 bg-gradient-to-br from-[#191233] via-[#140F28] to-[#0E1A22] px-7 py-12 sm:px-12 sm:py-16 text-center space-y-6 text-white shadow-xl shadow-[#140F28]/15">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#6CE5E8]">
             {t.kicker}
           </p>
